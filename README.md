@@ -1,0 +1,98 @@
+# Hạ tầng local
+
+Chạy trong thư mục `infra/`, cần Docker và Docker Compose v2. Không cần build app.
+Các profile độc lập: cần phần nào thì bật phần đó.
+
+```bash
+make postgres                 # PostgreSQL cho app
+make mcp                      # Terraform MCP + AWS API MCP
+make langfuse                 # Langfuse và các dịch vụ phụ thuộc
+make all                      # Bật tất cả khi cần
+make ps
+
+make down PART=mcp            # Tắt và xóa container MCP, giữ các phần khác
+make down PART=langfuse       # Tắt toàn bộ nhóm Langfuse
+make down PART=postgres
+make down-all                 # Tắt tất cả, giữ dữ liệu
+make logs PART=langfuse
+```
+
+`make up` mặc định chỉ bật PostgreSQL. Có thể dùng `make up PART=mcp` hoặc
+`make up PART=langfuse`. Các lệnh tắt ở trên giữ nguyên named volume.
+
+Không dùng Make cũng được:
+
+```bash
+docker compose --profile postgres up -d
+docker compose --profile mcp up -d
+docker compose --profile langfuse up -d
+
+# Bật đúng một MCP server:
+docker compose up -d terraform-mcp
+docker compose up -d aws-api-mcp
+
+# Tắt riêng một nhóm, giữ dữ liệu và các nhóm khác:
+docker compose --profile mcp rm --stop --force terraform-mcp aws-api-mcp
+
+# Tắt toàn bộ, giữ dữ liệu:
+docker compose --profile '*' down
+```
+
+Không có profile mặc định trong Compose, nên lệnh `docker compose up` cần thêm
+`--profile` hoặc tên service. Có thể bật nhiều nhóm cùng lúc bằng
+`docker compose --profile postgres --profile mcp up -d`.
+
+| Phần | Địa chỉ trên máy host | Dịch vụ đi kèm |
+| --- | --- | --- |
+| PostgreSQL | `127.0.0.1:55432` | Database `magi`, user `magi` |
+| Terraform MCP | `http://127.0.0.1:8765/mcp` | Tra cứu tài liệu Terraform |
+| AWS API MCP | `http://127.0.0.1:8766/mcp` | Chế độ chỉ đọc, chưa gắn AWS credentials |
+| Langfuse | `http://localhost:3000` | Web, worker, PostgreSQL riêng, ClickHouse, Redis, MinIO |
+| MinIO S3 | `http://localhost:9090` | Object storage của Langfuse |
+
+Langfuse khởi tạo tài khoản `admin@magi.local`, mật khẩu `MagiLocal123!`, project
+**MAGI AWS** ở lần chạy đầu tiên. Database của Langfuse tách riêng với database app;
+bật Langfuse không bật PostgreSQL của app. Lần đầu khởi động cần chờ migration.
+
+## Cấu hình app và engine chạy trên host
+
+Đặt các biến sau vào môi trường của tiến trình tương ứng rồi khởi động lại:
+
+```dotenv
+# app/backend/.env — cần cài backend[postgres]
+IAC_CONVERSATION_DATABASE_URL=postgresql://magi:magi_test_only@127.0.0.1:55432/magi
+IAC_LANGFUSE_DASHBOARD_URL=http://localhost:3000/project/magi-local
+IAC_LANGFUSE_HEALTH_URL=http://127.0.0.1:3000/api/public/health
+
+# multi-agent-system/.env — cần cài requirements-mcp.txt
+IAC_MCP_TERRAFORM_URL=http://127.0.0.1:8765/mcp
+IAC_MCP_AWS_API_URL=http://127.0.0.1:8766/mcp
+IAC_MCP_AWS_KNOWLEDGE_URL=https://knowledge-mcp.global.api.aws
+
+# Cả app và engine nếu muốn gửi trace — cần dependency Langfuse tương ứng
+IAC_LANGFUSE=1
+LANGFUSE_BASE_URL=http://127.0.0.1:3000
+LANGFUSE_PUBLIC_KEY=pk-lf-magi-local
+LANGFUSE_SECRET_KEY=sk-lf-magi-local
+LANGFUSE_TRACING_ENVIRONMENT=local
+```
+
+Chỉ bật cấu hình kết nối cho những phần đang chạy. Chế độ engine `embedded` đặt
+cả biến MCP trong môi trường backend. AWS Knowledge là dịch vụ HTTPS công khai,
+không cần container local.
+
+## Đổi cổng hoặc thông tin đăng nhập
+
+Mặc định dùng cấu hình local và chỉ mở cổng trên loopback. Sao chép
+`cp .env.example .env` nếu cần đổi cổng, region hoặc mật khẩu. Đồng bộ các giá trị
+tương ứng trong app/engine. `.env` đã được bỏ qua bởi Git.
+
+Thông tin khởi tạo database, tài khoản và project chỉ áp dụng cho volume mới;
+sửa `.env` không đổi mật khẩu hoặc API key đã lưu trong dữ liệu cũ.
+
+Stack này dùng project `magi-infra` với volume riêng, không tự lấy dữ liệu từ
+`app/infra/docker`. Nếu stack cũ đang chạy, tắt các service trùng cổng hoặc đổi
+cổng trong `.env` trước khi bật phần tương ứng ở đây.
+
+`docker compose --profile '*' down -v` xóa toàn bộ dữ liệu của stack này;
+chỉ dùng khi muốn reset. Kiểm tra cấu hình bằng `make config`.
