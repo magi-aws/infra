@@ -6,8 +6,9 @@ Các profile độc lập: cần phần nào thì bật phần đó.
 ```bash
 make postgres                 # PostgreSQL cho app
 make mcp                      # Terraform MCP + AWS API MCP
-make langfuse                 # Langfuse và các dịch vụ phụ thuộc
-make all                      # Bật tất cả khi cần
+make langfuse                 # tùy chọn legacy: Langfuse local
+make all                      # PostgreSQL + MCP; tracing dùng LangSmith Cloud
+make all-with-langfuse        # thêm toàn bộ Langfuse local nếu cần
 make ps
 
 make down PART=mcp            # Tắt và xóa container MCP, giữ các phần khác
@@ -54,7 +55,22 @@ Langfuse khởi tạo tài khoản `admin@magi.local`, mật khẩu `MagiLocal12
 **MAGI AWS** ở lần chạy đầu tiên. Database của Langfuse tách riêng với database app;
 bật Langfuse không bật PostgreSQL của app. Lần đầu khởi động cần chờ migration.
 
-## Cấu hình app và engine chạy trên host
+## LangSmith Cloud
+
+Tracing mới dùng LangSmith Cloud; không cần bật profile `langfuse`.
+Đặt `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT` đúng region và một trong hai cách
+định địa chỉ: `LANGSMITH_PROJECT` hoặc cặp `LANGSMITH_AGENT_ID` /
+`LANGSMITH_AGENT_ENVIRONMENT` đã đăng ký. Không đặt cả hai cách.
+Trong app và engine, bật `IAC_TRACE_PROVIDER=langsmith`, `IAC_TRACING=1`.
+Xem [hướng dẫn tracing](../app/docs/tracing.md).
+
+`infra/.env` giữ credential local; Compose app/engine có `.env.compose` riêng.
+Chỉ chép các biến LangSmith cần dùng sang hai file đó rồi recreate dịch vụ.
+Đặt `LANGSMITH_TRACING=false` khi dùng adapter OTLP tường minh để tránh LangGraph
+tự gửi trace trùng. `make all` không khởi động lại nhóm Langfuse legacy.
+Dữ liệu Langfuse cũ vẫn ở named volume; có thể chạy lại bằng `make langfuse`.
+
+## Cấu hình legacy Langfuse và engine chạy trên host
 
 Đặt các biến sau vào môi trường của tiến trình tương ứng rồi khởi động lại:
 

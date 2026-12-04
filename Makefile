@@ -4,11 +4,11 @@ SERVICES_postgres = postgres
 SERVICES_mcp = terraform-mcp aws-api-mcp
 SERVICES_langfuse = langfuse-web langfuse-worker langfuse-postgres langfuse-clickhouse langfuse-redis langfuse-minio
 
-.PHONY: up down all down-all postgres mcp langfuse ps logs config
+.PHONY: up down all all-with-langfuse down-all postgres mcp langfuse ps logs config
 
 # Examples: make up PART=mcp; make down PART=langfuse
 up:
-	$(COMPOSE) --profile $(PART) up -d
+		$(COMPOSE) --profile $(PART) up -d
 
 # Remove only this part's containers; preserve volumes and other running parts.
 down:
@@ -19,6 +19,9 @@ postgres mcp langfuse:
 	$(COMPOSE) --profile $@ up -d
 
 all:
+	$(COMPOSE) --profile postgres --profile mcp up -d
+
+all-with-langfuse:
 	$(COMPOSE) --profile '*' up -d
 
 down-all:
