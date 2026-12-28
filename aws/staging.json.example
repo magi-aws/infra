@@ -1,0 +1,20 @@
+{
+  "Parameters": {
+    "VpcId": "vpc-0123456789abcdef0",
+    "AppSubnets": "subnet-0123456789abcdef0,subnet-0123456789abcdef1",
+    "DbClientGroup": "sg-0123456789abcdef0",
+    "AlbGroup": "sg-0123456789abcdef1",
+    "TargetGroupArn": "arn:aws:elasticloadbalancing:ap-southeast-1:111122223333:targetgroup/magi-staging/0123456789abcdef",
+    "EndpointGroup": "sg-0123456789abcdef2",
+    "S3PrefixList": "pl-01234567",
+    "JwksProxyGroup": "sg-0123456789abcdef3",
+    "JwksProxyHost": "jwks.example.internal",
+    "WebHost": "magi.example.internal",
+    "PoolId": "ap-southeast-1_Example",
+    "ClientId": "exampleclientid",
+    "DomainPrefix": "magi-example",
+    "EndpointName": "magi-staging",
+    "DatabaseUrlSecret": "arn:aws:secretsmanager:ap-southeast-1:111122223333:secret:magi/runtime-db-ABCDEF",
+    "AlarmTopicArn": "arn:aws:sns:ap-southeast-1:111122223333:magi-staging"
+  }
+}

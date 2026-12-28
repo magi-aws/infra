@@ -1,0 +1,310 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Internal MAGI staging only. Single private Fargate task with local run storage. No Terraform deployment.
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  AppSubnets:
+    Type: List<AWS::EC2::Subnet::Id>
+  DbClientGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  AlbGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  TargetGroupArn:
+    Type: String
+    AllowedPattern: '^arn:aws:elasticloadbalancing:.+:targetgroup/.+$'
+  EndpointGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  S3PrefixList:
+    Type: String
+    AllowedPattern: '^pl-[0-9a-f]+$'
+  JwksProxyGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  JwksProxyHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+  WebHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
+  PoolId:
+    Type: String
+  ClientId:
+    Type: String
+  DomainPrefix:
+    Type: String
+  EndpointName:
+    Type: String
+    AllowedPattern: '^[a-zA-Z0-9-]{1,63}$'
+  DatabaseUrlSecret:
+    Type: String
+    Description: Dedicated runtime user connection string with sslmode=verify-full and RDS CA path
+    AllowedPattern: '^arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[a-zA-Z0-9/_+=.@-]+$'
+  FrontendImage:
+    Type: String
+    AllowedPattern: '^[0-9]{12}[.]dkr[.]ecr[.][a-z0-9-]+[.]amazonaws[.]com/[a-z0-9_./-]+@sha256:[a-f0-9]{64}$'
+  BackendImage:
+    Type: String
+    AllowedPattern: '^[0-9]{12}[.]dkr[.]ecr[.][a-z0-9-]+[.]amazonaws[.]com/[a-z0-9_./-]+@sha256:[a-f0-9]{64}$'
+  EngineImage:
+    Type: String
+    AllowedPattern: '^[0-9]{12}[.]dkr[.]ecr[.][a-z0-9-]+[.]amazonaws[.]com/[a-z0-9_./-]+@sha256:[a-f0-9]{64}$'
+  AlarmTopicArn:
+    Type: String
+    AllowedPattern: '^arn:aws:sns:[a-z0-9-]+:[0-9]{12}:[a-zA-Z0-9_-]+$'
+Resources:
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+  EngineSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString:
+        ExcludePunctuation: true
+        PasswordLength: 48
+  TaskGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VpcId
+      GroupDescription: Internal HTTPS listener to MAGI frontend only
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourceSecurityGroupId: !Ref AlbGroup
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          DestinationSecurityGroupId: !Ref EndpointGroup
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          DestinationPrefixListId: !Ref S3PrefixList
+        - IpProtocol: tcp
+          FromPort: 3128
+          ToPort: 3128
+          DestinationSecurityGroupId: !Ref JwksProxyGroup
+  AlbToFrontend:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref AlbGroup
+      IpProtocol: tcp
+      FromPort: 8080
+      ToPort: 8080
+      DestinationSecurityGroupId: !GetAtt TaskGroup.GroupId
+  EndpointIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref EndpointGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      SourceSecurityGroupId: !GetAtt TaskGroup.GroupId
+  ProxyIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref JwksProxyGroup
+      IpProtocol: tcp
+      FromPort: 3128
+      ToPort: 3128
+      SourceSecurityGroupId: !GetAtt TaskGroup.GroupId
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: TaskBootstrap
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/magi/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref EngineSecret, !Ref DatabaseUrlSecret]
+  InferenceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: InvokeOneEndpoint
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sagemaker:InvokeEndpoint
+                Resource: !Sub 'arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:endpoint/${EndpointName}'
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '1024'
+      Memory: '3072'
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt InferenceRole.Arn
+      ContainerDefinitions:
+        - Name: frontend
+          Essential: true
+          Image: !Ref FrontendImage
+          PortMappings:
+            - ContainerPort: 8080
+          DependsOn:
+            - ContainerName: backend
+              Condition: HEALTHY
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref Logs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: web
+        - Name: backend
+          Essential: true
+          Image: !Ref BackendImage
+          DependsOn:
+            - ContainerName: engine
+              Condition: HEALTHY
+          HealthCheck:
+            Command: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+            Interval: 10
+            Timeout: 5
+            StartPeriod: 30
+            Retries: 3
+          Environment:
+            - {Name: IAC_ENVIRONMENT, Value: staging}
+            - {Name: IAC_AUTH_PROVIDER, Value: cognito}
+            - {Name: IAC_MANAGED_POSTGRES, Value: '1'}
+            - {Name: IAC_COGNITO_POOL_ID, Value: !Ref PoolId}
+            - {Name: IAC_COGNITO_CLIENT_ID, Value: !Ref ClientId}
+            - {Name: IAC_COGNITO_DOMAIN_PREFIX, Value: !Ref DomainPrefix}
+            - {Name: IAC_COGNITO_HTTPS_PROXY, Value: !Sub 'http://${JwksProxyHost}:3128'}
+            - {Name: IAC_ALLOWED_HOSTS, Value: !Sub 'localhost,${WebHost}'}
+            - {Name: IAC_ALLOWED_ORIGIN, Value: !Sub 'https://${WebHost}'}
+            - {Name: IAC_ENGINE_MODE, Value: http}
+            - {Name: IAC_ENGINE_URL, Value: 'http://127.0.0.1:8001'}
+            - {Name: IAC_LLM_PROVIDER, Value: sagemaker}
+            - {Name: IAC_MODEL_ID, Value: !Ref EndpointName}
+            - {Name: IAC_MODEL_TIMEOUT, Value: '70'}
+            - {Name: IAC_CLOUDWATCH_EMF, Value: '1'}
+            - {Name: IAC_TRACE_PROVIDER, Value: disabled}
+          Secrets:
+            - {Name: IAC_ENGINE_TOKEN, ValueFrom: !Ref EngineSecret}
+            - {Name: IAC_CONVERSATION_DATABASE_URL, ValueFrom: !Ref DatabaseUrlSecret}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref Logs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: app
+        - Name: engine
+          Essential: true
+          Image: !Ref EngineImage
+          HealthCheck:
+            Command: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3).close()"]
+            Interval: 10
+            Timeout: 5
+            StartPeriod: 30
+            Retries: 3
+          Command: [python, -m, iac_agent, --host, '127.0.0.1', --port, '8001', --db, /data/engine.sqlite]
+          Environment:
+            - {Name: IAC_ENVIRONMENT, Value: staging}
+            - {Name: IAC_LLM_PROVIDER, Value: sagemaker}
+            - {Name: IAC_MODEL_ID, Value: !Ref EndpointName}
+            - {Name: IAC_MODEL_TIMEOUT, Value: '70'}
+            - {Name: IAC_CLOUDWATCH_EMF, Value: '1'}
+            - {Name: IAC_DEPLOYMENT_ENABLED, Value: '0'}
+            - {Name: IAC_VALIDATION, Value: catalog}
+            - {Name: IAC_COST_PROVIDER, Value: disabled}
+            - {Name: IAC_TRACE_PROVIDER, Value: disabled}
+          Secrets:
+            - {Name: IAC_API_TOKEN, ValueFrom: !Ref EngineSecret}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref Logs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: engine
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: [AlbToFrontend, EndpointIngress, ProxyIngress]
+    Properties:
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      TaskDefinition: !Ref Task
+      DesiredCount: 1
+      HealthCheckGracePeriodSeconds: 90
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+        MaximumPercent: 100
+        MinimumHealthyPercent: 0
+      LoadBalancers:
+        - ContainerName: frontend
+          ContainerPort: 8080
+          TargetGroupArn: !Ref TargetGroupArn
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: !Ref AppSubnets
+          SecurityGroups: [!GetAtt TaskGroup.GroupId, !Ref DbClientGroup]
+  ApiServerErrors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: MAGI/Application
+      MetricName: ServerErrors
+      Dimensions:
+        - {Name: Environment, Value: staging}
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopicArn]
+  CpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/ECS
+      MetricName: CPUUtilization
+      Dimensions:
+        - {Name: ClusterName, Value: !Ref Cluster}
+        - {Name: ServiceName, Value: !GetAtt Service.Name}
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: missing
+      AlarmActions: [!Ref AlarmTopicArn]

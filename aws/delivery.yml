@@ -1,0 +1,185 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Per-repository GitHub Actions OIDC roles and immutable MAGI staging images.
+Parameters:
+  CreateProvider:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+  RuntimeRoleName:
+    Type: String
+    Default: magi-staging-cloudformation
+    AllowedPattern: '^magi-staging-[A-Za-z0-9-]+$'
+  AppRepository:
+    Type: String
+    Default: magi-aws/app
+    AllowedPattern: '^magi-aws(@[0-9]+)?/app(@[0-9]+)?$'
+  AgentRepository:
+    Type: String
+    Default: magi-aws/multi-agent-system
+    AllowedPattern: '^magi-aws(@[0-9]+)?/multi-agent-system(@[0-9]+)?$'
+  InfraRepository:
+    Type: String
+    Default: magi-aws/infra
+    AllowedPattern: '^magi-aws(@[0-9]+)?/infra(@[0-9]+)?$'
+Conditions:
+  CreateOidc: !Equals [!Ref CreateProvider, 'true']
+Resources:
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidc
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  WebRepo:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: magi/web
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+  BackendRepo:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: magi/backend
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+  EngineRepo:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: magi/engine
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+  AppPublishRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !Ref GitHubProvider
+                - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${AppRepository}:ref:refs/heads/main'
+      Policies:
+        - PolicyName: AppPublishStaging
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:BatchGetImage, ecr:InitiateLayerUpload,
+                         ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages]
+                Resource: [!GetAtt WebRepo.Arn, !GetAtt BackendRepo.Arn]
+  AgentPublishRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !Ref GitHubProvider
+                - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${AgentRepository}:ref:refs/heads/main'
+      Policies:
+        - PolicyName: AgentPublishStaging
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:BatchGetImage, ecr:InitiateLayerUpload,
+                         ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages]
+                Resource: [!GetAtt EngineRepo.Arn]
+  PlanRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !Ref GitHubProvider
+                - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${InfraRepository}:ref:refs/heads/main'
+      Policies:
+        - PolicyName: PlanStaging
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:DescribeImages
+                Resource: [!GetAtt WebRepo.Arn, !GetAtt BackendRepo.Arn, !GetAtt EngineRepo.Arn]
+              - Effect: Allow
+                Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:DescribeStacks]
+                Resource: !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/magi-runtime-staging/*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/${RuntimeRoleName}'
+                Condition:
+                  StringEquals: {iam:PassedToService: cloudformation.amazonaws.com}
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !Ref GitHubProvider
+                - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${InfraRepository}:environment:staging'
+      Policies:
+        - PolicyName: DeployStaging
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [cloudformation:ExecuteChangeSet, cloudformation:DescribeStacks]
+                Resource: !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/magi-runtime-staging/*'
+Outputs:
+  AppPublishRoleArn:
+    Value: !GetAtt AppPublishRole.Arn
+  AgentPublishRoleArn:
+    Value: !GetAtt AgentPublishRole.Arn
+  PlanRoleArn:
+    Value: !GetAtt PlanRole.Arn
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn
+  StackRoleArn:
+    Value: !Sub 'arn:aws:iam::${AWS::AccountId}:role/${RuntimeRoleName}'

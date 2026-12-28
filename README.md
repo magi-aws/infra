@@ -1,4 +1,18 @@
-# Hạ tầng local
+# Hạ tầng MAGI AWS
+
+Xem [kế hoạch phát hành trên AWS](RELEASE-PLAN.md) để theo dõi CloudFormation,
+Cognito, Lambda, ECS Fargate, SageMaker AI, CloudWatch, ElastiCache và điều kiện mở beta.
+Các profile dưới đây phục vụ local. Cấu hình production dự kiến chỉ dùng dịch vụ AWS.
+
+## Hạ tầng AWS
+
+[GitHub Actions cho ba repo](ci/README.md) chạy CI riêng. App và agent xuất image
+vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow staging](.github/workflows/staging.yml)
+để duyệt change set và cập nhật đúng image trên dịch vụ Fargate dùng chung.
+
+[Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và Aurora, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`. Chưa tạo stack trên AWS.
+
+## Hạ tầng local
 
 Chạy trong thư mục `infra/`, cần Docker và Docker Compose v2. Không cần build app.
 Các profile độc lập: cần phần nào thì bật phần đó.
