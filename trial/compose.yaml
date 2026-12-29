@@ -1,0 +1,59 @@
+name: trial
+x-service: &service
+  image: ${IMAGE:?}
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging:
+    driver: awslogs
+    options:
+      awslogs-region: ap-southeast-1
+      awslogs-group: /trial
+  healthcheck: &health
+    test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+    interval: 5s
+    timeout: 4s
+    retries: 10
+  volumes:
+    - /opt/trial/rds.pem:/rds.pem:ro
+services:
+  engine:
+    <<: *service
+    command: [python, -m, iac_agent, --host, 0.0.0.0, --port, '8000']
+    environment:
+      IAC_API_TOKEN: ${TOKEN:?}
+      IAC_ENGINE_DATABASE_URL: postgresql://magi_engine:${ENGINE_PASSWORD:?}@${PGHOST:?}/${PGDATABASE:?}?sslmode=verify-full&sslrootcert=/rds.pem
+      IAC_LLM_PROVIDER: fixture
+      IAC_INTAKE_LLM_PROVIDER: fixture
+      IAC_VALIDATION: catalog
+      IAC_WORKFLOW: python
+      IAC_COST_PROVIDER: disabled
+      IAC_DEPLOYMENT_ENABLED: '0'
+  app:
+    <<: *service
+    depends_on:
+      engine: {condition: service_healthy}
+    ports: ['127.0.0.1:18080:8000', '127.0.0.1:18082:8002']
+    volumes:
+      - /opt/trial/rds.pem:/rds.pem:ro
+      - /srv/trial/${PGDATABASE:?}/versions:/data/code-versions
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import urllib.request as u; [u.urlopen('http://127.0.0.1:%d/healthz'%p, timeout=2) for p in (8000,8002)]"]
+    environment:
+      IAC_ENVIRONMENT: trial
+      IAC_ENGINE_MODE: http
+      IAC_ENGINE_URL: http://engine:8000
+      IAC_ENGINE_TOKEN: ${TOKEN:?}
+      IAC_AUTH_PROVIDER: cognito
+      IAC_COGNITO_POOL_ID: ${POOL:?}
+      IAC_COGNITO_CLIENT_ID: ${CLIENT:?}
+      IAC_COGNITO_DOMAIN_PREFIX: ${PREFIX:?}
+      IAC_ALLOWED_HOSTS: ${APP_HOST:?},127.0.0.1
+      IAC_ADMIN_ALLOWED_HOSTS: ${ADMIN_HOST:?},127.0.0.1
+      IAC_ALLOWED_ORIGIN: https://${APP_HOST:?}
+      IAC_ADMIN_ALLOWED_ORIGIN: https://${ADMIN_HOST:?}
+      IAC_MANAGED_POSTGRES: '1'
+      IAC_CONVERSATION_DATABASE_URL: postgresql://magi_app:${APP_PASSWORD:?}@${PGHOST:?}/${PGDATABASE:?}?sslmode=verify-full&sslrootcert=/rds.pem
+      IAC_VERSION_DIRECTORY: /data/code-versions
+      IAC_LLM_PROVIDER: fixture
+      IAC_DEPLOYMENT_ENABLED: '0'

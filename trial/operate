@@ -1,0 +1,86 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /opt/trial
+source ./settings
+source ./hosts
+source ./release
+state=/srv/trial
+mountpoint -q "$state"
+exec 9>/run/trial.lock
+flock -n 9
+param() { aws ssm get-parameter --name "/trial/$1" --with-decryption --query Parameter.Value --output text; }
+export PGUSER=magiadmin PGSSLMODE=verify-full PGSSLROOTCERT=/rds.pem
+export PGPASSWORD APP_PASSWORD ENGINE_PASSWORD TOKEN
+PGPASSWORD=$(param master)
+APP_PASSWORD=$(param app)
+ENGINE_PASSWORD=$(param engine)
+TOKEN=$(param token)
+for secret in "$PGPASSWORD" "$APP_PASSWORD" "$ENGINE_PASSWORD" "$TOKEN"; do
+    [[ $secret =~ ^[0-9a-f]{64}$ ]]
+done
+check_gate() { nginx -t; }
+close_gate() { systemctl stop nginx; }
+open_gate() { systemctl start nginx; }
+pull() {
+    aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO%%/*}"
+    docker pull "$1"
+}
+# Only short-lived maintenance containers receive the database owner credentials.
+job() {
+    docker run --rm --cap-drop ALL --security-opt no-new-privileges -e PGHOST -e PGUSER -e PGDATABASE -e PGSSLMODE -e PGSSLROOTCERT -e PGPASSWORD \
+        -v "$PWD/rds.pem:/rds.pem:ro" "$@"
+}
+history() {
+    job -v "$state/$PGDATABASE:/slot" -v "$state/bundles:/bundles" -e IAC_VERSION_DIRECTORY=/slot/versions \
+        "$IMAGE" python /opt/app/scripts/history_backup.py "$1" "/bundles/$2"
+}
+prepare() {
+    local bundle="release-$(date +%s)"
+    if [[ -n $3 ]]; then
+        IMAGE=$3 PGDATABASE=$4 history backup "$bundle"
+    fi
+    # An empty or replaced disk must never reset an existing RDS database.
+    if [[ -n $3 ]]; then
+        job "$1" dropdb --if-exists --maintenance-db=postgres "$2"
+    else
+        local existing
+        existing=$(job "$1" psql -XAt -d postgres -c "SELECT datname FROM pg_database WHERE datname IN ('trial_a','trial_b')")
+        [[ -z $existing ]] || { echo "Missing release state. Restore the matching volume first." >&2; return 1; }
+    fi
+    job "$1" createdb --maintenance-db=postgres "$2"
+    if [[ -d $state/$2 ]]; then
+        mv "$state/$2" "$state/retired-$bundle"
+    fi
+    install -d -o 10001 -m 700 "$state/$2"
+    if [[ -n $3 ]]; then
+        IMAGE=$3 history restore "$bundle"
+    else
+        install -d -o 10001 -m 700 "$state/$2/versions"
+    fi
+    export IAC_MIGRATION_DATABASE_URL="postgresql://magiadmin:$PGPASSWORD@$PGHOST/$2?sslmode=verify-full&sslrootcert=/rds.pem"
+    job -e IAC_MIGRATION_DATABASE_URL -e APP_PASSWORD -e ENGINE_PASSWORD "$1" python /opt/app/scripts/postgres_setup.py
+}
+install -d -o 10001 -m 700 "$state/bundles"
+case "$1" in
+    resume|backup)
+        [[ -f $state/current ]] || exit 0
+        read -r image slot < "$state/current"
+        export IMAGE=$image PGDATABASE=$slot
+        docker image inspect "$image" >/dev/null || pull "$image"
+        if [[ $1 == backup ]]; then
+            close_gate
+            trap 'activate "$image" "$slot"; open_gate' EXIT
+            docker compose down
+            history backup "daily-$(date +%s)"
+            find "$state/bundles" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf -- {} +
+            find "$state" -maxdepth 1 -type d -name 'retired-release-*' -mtime +7 -exec rm -rf -- {} +
+        else
+            activate "$image" "$slot"
+            open_gate
+        fi ;;
+    *)
+        [[ $1 =~ ^sha256:[0-9a-f]{64}$ ]]
+        pull "$REPO@$1"
+        release "$REPO@$1" ;;
+esac

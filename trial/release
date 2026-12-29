@@ -1,0 +1,37 @@
+#!/bin/bash
+# Sourced with strict mode. Keep traffic closed until both services are healthy.
+activate() {
+    export IMAGE=$1 PGDATABASE=$2
+    docker compose up -d --wait --wait-timeout 120 --pull never
+}
+
+release() {
+    local candidate=$1 next=trial_a
+    previous= active=
+    if [[ -f "$state/current" ]]; then
+        read -r previous active < "$state/current"
+        [[ $active == trial_a || $active == trial_b ]] || return 1
+        if [[ $active == trial_a ]]; then next=trial_b; fi
+    fi
+    check_gate
+    close_gate
+    rollback() {
+        trap - EXIT
+        docker compose down || true
+        if [[ -n $previous ]]; then
+            activate "$previous" "$active"
+            open_gate
+        fi
+        echo "Release failed" >&2
+        exit 1
+    }
+    export IMAGE=$candidate PGDATABASE=$next
+    trap rollback EXIT
+    docker compose down
+    prepare "$candidate" "$next" "$previous" "$active"
+    activate "$candidate" "$next"
+    printf '%s %s\n' "$candidate" "$next" > "$state/current.new"
+    mv "$state/current.new" "$state/current"
+    trap - EXIT
+    open_gate
+}
