@@ -13,7 +13,9 @@ Hai lệnh này không tạo tài nguyên AWS. Chưa xác nhận IAM, mạng, gi
    `VpcId`, `AppSubnetIds` và `DatabaseClientSecurityGroupId` làm `VpcId`, `AppSubnets`
    và `DbClientGroup` của runtime. Xem yêu cầu DB bên dưới.
 2. [identity.yml](identity.yml) tạo pool chỉ nhận thư mời, MFA bằng TOTP, public client,
-   domain và nhóm `admins`. Truyền `AppOrigin=https://<WebHost>` không có dấu / cuối.
+   domain và nhóm `admins`. Truyền `AppOrigin=https://<WebHost>` và `AdminOrigin=https://<AdminHost>` không có dấu / cuối.
+   Dùng hai tên miền riêng cho trò chuyện và quản trị. Cấu hình DNS, chứng chỉ và ALB cho cả hai,
+   chuyển tới cùng target group trên cổng 8080. Nginx chọn ứng dụng theo tên miền.
    Dùng ba output của stack cho runtime. Xác nhận đăng nhập, email và MFA thật trước khi mời.
 3. [inference.yml](inference.yml) là stack **tính phí GPU liên tục** nếu tạo. Có thể
    truyền tên endpoint hiện có cho runtime và bỏ qua stack này. Khi tạo mới, cần

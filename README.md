@@ -1,10 +1,12 @@
-# Hạ tầng MAGI AWS
+# Hạ tầng MAGI
 
 Xem [kế hoạch phát hành trên AWS](RELEASE-PLAN.md) để theo dõi CloudFormation,
 Cognito, Lambda, ECS Fargate, SageMaker AI, CloudWatch, ElastiCache và điều kiện mở beta.
 Các profile dưới đây phục vụ local. Cấu hình production dự kiến chỉ dùng dịch vụ AWS.
 
 ## Hạ tầng AWS
+
+Dùng `https://<WebHost>` để trò chuyện và `https://<AdminHost>` để quản trị. Cấu hình cả hai địa chỉ trong Cognito.
 
 [GitHub Actions cho ba repo](ci/README.md) chạy CI riêng. App và agent xuất image
 vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow staging](.github/workflows/staging.yml)

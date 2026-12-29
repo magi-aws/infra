@@ -22,6 +22,9 @@ Parameters:
   JwksProxyHost:
     Type: String
     AllowedPattern: '^[a-z0-9.-]+$'
+  AdminHost:
+    Type: String
+    AllowedPattern: '^[a-z0-9.-]+$'
   WebHost:
     Type: String
     AllowedPattern: '^[a-z0-9.-]+$'
@@ -178,6 +181,8 @@ Resources:
         - Name: frontend
           Essential: true
           Image: !Ref FrontendImage
+          Environment:
+            - {Name: ADMIN_HOST, Value: !Ref AdminHost}
           PortMappings:
             - ContainerPort: 8080
           DependsOn:
@@ -209,6 +214,8 @@ Resources:
             - {Name: IAC_COGNITO_CLIENT_ID, Value: !Ref ClientId}
             - {Name: IAC_COGNITO_DOMAIN_PREFIX, Value: !Ref DomainPrefix}
             - {Name: IAC_COGNITO_HTTPS_PROXY, Value: !Sub 'http://${JwksProxyHost}:3128'}
+            - {Name: IAC_ADMIN_ALLOWED_HOSTS, Value: !Sub 'localhost,${AdminHost}'}
+            - {Name: IAC_ADMIN_ALLOWED_ORIGIN, Value: !Sub 'https://${AdminHost}'}
             - {Name: IAC_ALLOWED_HOSTS, Value: !Sub 'localhost,${WebHost}'}
             - {Name: IAC_ALLOWED_ORIGIN, Value: !Sub 'https://${WebHost}'}
             - {Name: IAC_ENGINE_MODE, Value: http}

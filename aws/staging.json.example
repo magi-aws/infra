@@ -10,6 +10,7 @@
     "JwksProxyGroup": "sg-0123456789abcdef3",
     "JwksProxyHost": "jwks.example.internal",
     "WebHost": "magi.example.internal",
+    "AdminHost": "admin.example.internal",
     "PoolId": "ap-southeast-1_Example",
     "ClientId": "exampleclientid",
     "DomainPrefix": "magi-example",

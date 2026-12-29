@@ -1,6 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: MAGI invite-only Cognito pool and public browser client using authorization code + PKCE.
 Parameters:
+  AdminOrigin:
+    Type: String
+    AllowedPattern: '^https://[a-z0-9.-]+$'
   AppOrigin:
     Type: String
     AllowedPattern: '^https://[a-z0-9.-]+$'
@@ -64,8 +67,8 @@ Resources:
       AllowedOAuthFlowsUserPoolClient: true
       AllowedOAuthFlows: [code]
       AllowedOAuthScopes: [openid, email, magi/api]
-      CallbackURLs: [!Sub '${AppOrigin}/']
-      LogoutURLs: [!Sub '${AppOrigin}/']
+      CallbackURLs: [!Sub '${AppOrigin}/', !Sub '${AdminOrigin}/']
+      LogoutURLs: [!Sub '${AppOrigin}/', !Sub '${AdminOrigin}/']
       ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true

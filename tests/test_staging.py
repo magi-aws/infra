@@ -23,7 +23,7 @@ class StagingTests(unittest.TestCase):
         self.assertIs(False, client["GenerateSecret"])
         self.assertEqual(["code"], client["AllowedOAuthFlows"])
         self.assertIn("magi/api", client["AllowedOAuthScopes"])
-        self.assertEqual([{"Fn::Sub": "${AppOrigin}/"}], client["CallbackURLs"])
+        self.assertEqual([{"Fn::Sub": "${AppOrigin}/"}, {"Fn::Sub": "${AdminOrigin}/"}], client["CallbackURLs"])
         self.assertEqual(client["LogoutURLs"], client["CallbackURLs"])
 
     def test_private_task_and_restricted_egress(self):
@@ -58,6 +58,9 @@ class StagingTests(unittest.TestCase):
         containers = {c["Name"]: c for c in stack["Task"]["ContainerDefinitions"]}
         self.assertEqual(["frontend"], [name for name, c in containers.items() if c.get("PortMappings")])
         env = {name: {e["Name"]: e["Value"] for e in c.get("Environment", [])} for name, c in containers.items()}
+        self.assertEqual({"Ref": "AdminHost"}, env["frontend"]["ADMIN_HOST"])
+        self.assertEqual({"Fn::Sub": "localhost,${AdminHost}"}, env["backend"]["IAC_ADMIN_ALLOWED_HOSTS"])
+        self.assertEqual({"Fn::Sub": "https://${AdminHost}"}, env["backend"]["IAC_ADMIN_ALLOWED_ORIGIN"])
         self.assertEqual("cognito", env["backend"]["IAC_AUTH_PROVIDER"])
         self.assertEqual("1", env["backend"]["IAC_MANAGED_POSTGRES"])
         self.assertEqual("0", env["engine"]["IAC_DEPLOYMENT_ENABLED"])
