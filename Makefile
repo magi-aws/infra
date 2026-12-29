@@ -6,9 +6,17 @@ SERVICES_langfuse = langfuse-web langfuse-worker langfuse-postgres langfuse-clic
 
 .PHONY: up down all all-with-langfuse down-all postgres mcp langfuse ps logs config
 
-# Examples: make up PART=mcp; make down PART=langfuse
+.DEFAULT_GOAL := up
+postgres all all-with-langfuse: .env.pg-password
+ifeq ($(PART),postgres)
+up: .env.pg-password
+endif
+
+.env.pg-password:
+	@umask 077; set -C; openssl rand -hex 32 > $@
+
 up:
-		$(COMPOSE) --profile $(PART) up -d
+	$(COMPOSE) --profile $(PART) up -d
 
 # Remove only this part's containers; preserve volumes and other running parts.
 down:

@@ -69,7 +69,11 @@ class StagingTests(unittest.TestCase):
             self.assertEqual("sagemaker", env[name]["IAC_LLM_PROVIDER"])
             self.assertEqual("1", env[name]["IAC_CLOUDWATCH_EMF"])
             self.assertNotIn("IAC_CONVERSATION_DATABASE_URL", env[name])
-        self.assertEqual(["IAC_API_TOKEN"], [s["Name"] for s in containers["engine"]["Secrets"]])
+            self.assertNotIn("IAC_ENGINE_DATABASE_URL", env[name])
+        self.assertEqual({"IAC_API_TOKEN": {"Ref": "EngineSecret"},
+                          "IAC_ENGINE_DATABASE_URL": {"Ref": "EngineDatabaseUrlSecret"}},
+                         {s["Name"]: s["ValueFrom"] for s in containers["engine"]["Secrets"]})
+        self.assertNotIn("IAC_ENGINE_DATABASE_URL", [s["Name"] for s in containers["backend"]["Secrets"]])
 
     def test_endpoint_isolation_scaling_and_alerts(self):
         stack = resources("inference")

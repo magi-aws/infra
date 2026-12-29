@@ -9,7 +9,7 @@ Hai lệnh này không tạo tài nguyên AWS. Chưa xác nhận IAM, mạng, gi
 
 ## Staging nội bộ
 
-1. [private-data.yml](private-data.yml) cung cấp VPC, subnet và Aurora. Dùng các output
+1. [private-data.yml](private-data.yml) cung cấp VPC, subnet và RDS for PostgreSQL 17. Dùng các output
    `VpcId`, `AppSubnetIds` và `DatabaseClientSecurityGroupId` làm `VpcId`, `AppSubnets`
    và `DbClientGroup` của runtime. Xem yêu cầu DB bên dưới.
 2. [identity.yml](identity.yml) tạo pool chỉ nhận thư mời, MFA bằng TOTP, public client,
@@ -26,7 +26,7 @@ Hai lệnh này không tạo tài nguyên AWS. Chưa xác nhận IAM, mạng, gi
    số lượt gọi. Ngưỡng là giá trị khởi đầu, cần đo tải. Sau thử nghiệm, dừng runtime
    trước khi xóa stack inference chuyên biệt và xác nhận endpoint đã được xóa.
 4. [runtime.yml](runtime.yml) chạy Nginx, backend và engine trên **một task Fargate riêng**.
-   Task role chỉ gọi một endpoint SageMaker. Chỉ backend nhận secret DB. Các container
+   Task role chỉ gọi một endpoint SageMaker. Backend và engine nhận hai secret DB riêng. Các container
    cùng dùng ENI và task role, chưa tách quyền mạng từng container. Tắt triển khai
    Terraform và MCP ngoài, dùng kiểm tra catalog. Cấu hình staging buộc đăng nhập
    Cognito, PostgreSQL có TLS và engine HTTP có token. CloudWatch thu log, chỉ số
@@ -44,7 +44,7 @@ Hai lệnh này không tạo tài nguyên AWS. Chưa xác nhận IAM, mạng, gi
   `cognito-idp.<region>.amazonaws.com:443`. Kiểm tra DNS, TLS và đường ra của proxy.
 - SNS topic có subscription đã xác nhận. Image ECR trong `magi/*` cùng tài khoản
   và vùng, truyền URI có digest SHA-256. Build engine từ `multi-agent-system/`
-  bằng `docker build --target staging -t magi/engine:staging .`. Target này dùng
+  bằng `docker build --target staging --secret id=rds_ca,src="$RDS_CA_FILE" --build-arg RDS_CA_SHA256="$RDS_CA_SHA256" -t magi/engine:staging .`. Target này dùng
   workflow Python, SageMaker và CloudWatch. Các gói MCP, LangGraph của engine và
   tracing bên ngoài vẫn có ở image local.
   Build hai image còn lại từ `app/` bằng BuildKit. Cung cấp đường dẫn bundle CA
@@ -57,27 +57,24 @@ docker build -f backend/Dockerfile --target staging \
   -t magi/backend:staging .
 ```
 
-Chạy `python -m iac_studio.migrate` trong mạng riêng với `IAC_MIGRATION_DATABASE_URL`
-của chủ schema. Tách role runtime, chỉ cấp CONNECT, USAGE trên schema và SELECT,
-INSERT, UPDATE trên `assistant_conversations`, `assistant_commands`, `user_memory`.
-Không cấp DDL hay quyền quản trị. Đặt search path cho cả hai role cùng trỏ vào
-schema riêng. Truyền ARN secret chứa URL kết nối runtime dạng chuỗi cho
-`DatabaseUrlSecret`. Dùng DNS cluster và
-`sslmode=verify-full&sslrootcert=/etc/ssl/certs/magi-rds.pem` cho cả hai role.
+Dùng [hướng dẫn PostgreSQL](../../app/docs/postgresql.md) để tạo schema, chạy
+`python -m iac_studio.migrate` và `python -m iac_agent.migrate` riêng bằng chủ
+schema trước khi khởi động. Đặt ARN secret kết nối của `magi_app` vào
+`DatabaseUrlSecret`, của `magi_engine` vào `EngineDatabaseUrlSecret`. Hai role
+runtime chỉ có quyền trên schema tương ứng. Dùng DNS instance và
+`sslmode=verify-full&sslrootcert=/etc/ssl/certs/magi-rds.pem` cho mọi kết nối.
 
-**Chưa dùng cho production.** Khi thay task, SQLite của engine và lịch sử Git cục bộ
-có thể mất, dịch vụ cũng có thể gián đoạn. Trước khi tăng số task cần lưu trạng thái
-chung trên PostgreSQL và S3, tách quyền, kiểm tra khôi phục và đo tải. Xem
-[kế hoạch mở beta](../RELEASE-PLAN.md) cho Lambda, SQS, cache và autoscaling ứng dụng.
+**Trước production**, cần gắn ổ bền vững cho lịch sử Git và thử phục hồi cùng
+database. Thay task hiện có thể làm mất thư mục Git cục bộ.
 
-## Mạng riêng và Aurora
+## Mạng riêng và RDS
 
-[private-data.yml](private-data.yml) tạo VPC `10.80.0.0/16`, hai subnet ứng dụng và hai subnet riêng cho Aurora PostgreSQL Serverless v2 ở hai AZ. Chọn vùng có ít nhất hai AZ phù hợp, dải IP không trùng mạng sẽ kết nối và kiểm tra hạn mức trước khi tạo change set. Mỗi môi trường dùng VPC riêng.
+[private-data.yml](private-data.yml) tạo VPC `10.80.0.0/16`, hai subnet ứng dụng và hai subnet riêng cho RDS for PostgreSQL 17 ở hai AZ. Chọn vùng có ít nhất hai AZ phù hợp, dải IP không trùng mạng sẽ kết nối và kiểm tra hạn mức trước khi tạo change set. Mỗi môi trường dùng VPC riêng.
 
 | Thành phần | Đường kết nối |
 | --- | --- |
 | Lambda hoặc ECS cần DB | Chỉ dùng `AppSubnetIds`. Với Fargate đặt `AssignPublicIp: DISABLED`. Gắn `DatabaseClientSecurityGroupId` cho đúng workload cần PostgreSQL. |
-| Aurora | Chỉ nhận TCP 5432 từ SG client. Writer và reader không có IP công cộng. Bảng định tuyến DB chỉ có đường nội bộ VPC. |
+| RDS | Chỉ nhận TCP 5432 từ SG client. Instance không có IP công cộng. Bảng định tuyến DB chỉ có đường nội bộ VPC. |
 | Validator Terraform | Không gắn SG client DB, không có quyền đọc secret DB. Dùng provider mirror đã kiểm tra. |
 | Truy cập dịch vụ AWS | Chưa có endpoint hay NAT trong stack này. Bổ sung interface endpoint với SG nhận TCP 443 từ từng SG workload và S3 gateway endpoint ở bảng route ứng dụng. Kiểm tra DNS, ECR, Secrets Manager, Logs, SQS, SageMaker và đường truy cập JWKS cần thiết trước khi chạy app. |
 
@@ -91,15 +88,11 @@ Từ thư mục `infra`, lệnh sau chỉ chạy kiểm tra cục bộ.
 uv run --no-project --with cfn-lint==1.64.0 make check-private-data
 ```
 
-Trước khi duyệt change set, chọn `Environment` là `staging` hoặc `production` và truyền `EngineVersion` là bản 16.x hỗ trợ [Aurora Serverless v2](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-serverless-v2.create.html) trong vùng đích. Có thể kiểm tra với lệnh chỉ đọc sau khi đặt biến vùng.
+Chọn `EngineVersion` là bản 17.x được vùng đích hỗ trợ cho `db.t4g.medium`.
+Cấu hình ban đầu dùng 20 GiB gp3. Staging sao lưu 7 ngày. Production dùng
+Multi-AZ, sao lưu 14 ngày và chặn xóa. Tạo stack phát sinh phí. Khi thay thế
+hoặc xóa, CloudFormation giữ snapshot. Chuyển từ cluster Aurora cũ sang RDS
+cần kế hoạch chép dữ liệu và đổi endpoint riêng, không cập nhật trực tiếp vào
+stack đang phục vụ người dùng.
 
-```bash
-aws rds describe-orderable-db-instance-options --region "$AWS_REGION" \
-  --engine aurora-postgresql --db-instance-class db.serverless \
-  --query 'OrderableDBInstanceOptions[].EngineVersion' --output text
-aws cloudformation validate-template --region "$AWS_REGION" --template-body file://aws/private-data.yml
-```
-
-Tạo stack phát sinh phí. Dải đề xuất là 0,5–4 ACU mỗi instance. Staging có một writer, sao lưu 7 ngày. Production có thêm reader ở AZ thứ hai, sao lưu 14 ngày và bật chặn xóa. Stack tạo snapshot khi thay thế hoặc xóa cluster. Tính chi phí cho snapshot và log, thiết lập retention cho log trước beta. Duyệt riêng mọi thay đổi có thể thay thế cluster.
-
-Aurora mã hóa ổ đĩa, buộc TLS và quản lý mật khẩu quản trị trong Secrets Manager. Không cấp secret quản trị cho app. Bước bootstrap riêng cần tạo role migration và role runtime chỉ có quyền cần thiết trên schema của app. Dùng endpoint DNS của cluster, CA RDS và `sslmode=verify-full`. Kiểm tra ở staging bằng một tác vụ có SG client, một tác vụ không có SG và một kết nối không TLS. Chỉ kết nối đầu tiên với đúng danh tính và chứng chỉ được thành công. Thử khôi phục snapshot vào mạng cô lập trước khi nhận dữ liệu người dùng.
+RDS mã hóa ổ đĩa, buộc TLS và quản lý mật khẩu quản trị trong Secrets Manager. Không cấp secret quản trị cho app. Bước bootstrap riêng cần tạo role migration và role runtime chỉ có quyền cần thiết trên schema của app. Dùng endpoint DNS của instance, CA RDS và `sslmode=verify-full`. Kiểm tra ở staging bằng một tác vụ có SG client, một tác vụ không có SG và một kết nối không TLS. Chỉ kết nối đầu tiên với đúng danh tính và chứng chỉ được thành công. Thử khôi phục snapshot vào mạng cô lập trước khi nhận dữ liệu người dùng.

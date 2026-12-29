@@ -1,13 +1,13 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: MAGI private application subnets and isolated Aurora PostgreSQL storage.
+Description: MAGI private application subnets and isolated RDS PostgreSQL storage.
 Parameters:
   Environment:
     Type: String
     AllowedValues: [staging, production]
   EngineVersion:
     Type: String
-    Description: Aurora PostgreSQL 16 version supporting Serverless v2 in the target region.
-    AllowedPattern: '^16[.][0-9]+([.][0-9]+)?$'
+    Description: RDS for PostgreSQL 17 minor version available in the target region.
+    AllowedPattern: '^17[.][0-9]+([.][0-9]+)?$'
 Conditions:
   IsProduction: !Equals [!Ref Environment, production]
 
@@ -83,7 +83,7 @@ Resources:
     Type: AWS::EC2::SecurityGroup
     Properties:
       VpcId: !Ref Vpc
-      GroupDescription: Aurora accepts only MAGI PostgreSQL clients
+      GroupDescription: RDS accepts only MAGI PostgreSQL clients
       # Omitting egress adds an allow-all rule. Loopback has no routable destination.
       SecurityGroupEgress:
         - IpProtocol: tcp
@@ -112,59 +112,40 @@ Resources:
   DatabaseSubnets:
     Type: AWS::RDS::DBSubnetGroup
     Properties:
-      DBSubnetGroupDescription: Isolated Aurora subnets in two AZs
+      DBSubnetGroupDescription: Isolated RDS subnets in two AZs
       SubnetIds: [!Ref DatabaseSubnetA, !Ref DatabaseSubnetB]
   DatabaseParameters:
-    Type: AWS::RDS::DBClusterParameterGroup
+    Type: AWS::RDS::DBParameterGroup
     Properties:
       Description: Enforce TLS for PostgreSQL clients
-      Family: aurora-postgresql16
+      Family: postgres17
       Parameters:
         rds.force_ssl: '1'
   Database:
-    Type: AWS::RDS::DBCluster
+    Type: AWS::RDS::DBInstance
     DeletionPolicy: Snapshot
     UpdateReplacePolicy: Snapshot
     Properties:
-      Engine: aurora-postgresql
+      Engine: postgres
       EngineVersion: !Ref EngineVersion
-      EngineMode: provisioned
-      ServerlessV2ScalingConfiguration:
-        MinCapacity: 0.5
-        MaxCapacity: 4
-      DBClusterParameterGroupName: !Ref DatabaseParameters
+      DBInstanceClass: db.t4g.medium
+      StorageType: gp3
+      AllocatedStorage: '20'
+      MultiAZ: !If [IsProduction, true, false]
+      PubliclyAccessible: false
+      AutoMinorVersionUpgrade: true
+      DBParameterGroupName: !Ref DatabaseParameters
       DBSubnetGroupName: !Ref DatabaseSubnets
-      VpcSecurityGroupIds: [!GetAtt DatabaseSecurityGroup.GroupId]
+      VPCSecurityGroups: [!GetAtt DatabaseSecurityGroup.GroupId]
       Port: 5432
       StorageEncrypted: true
-      EnableHttpEndpoint: false
       ManageMasterUserPassword: true
       MasterUsername: magiadmin
-      DatabaseName: magi
+      DBName: magi
       BackupRetentionPeriod: !If [IsProduction, 14, 7]
       DeletionProtection: !If [IsProduction, true, false]
       CopyTagsToSnapshot: true
       EnableCloudwatchLogsExports: [postgresql]
-  Writer:
-    Type: AWS::RDS::DBInstance
-    Properties:
-      DBClusterIdentifier: !Ref Database
-      DBInstanceClass: db.serverless
-      Engine: aurora-postgresql
-      AvailabilityZone: !GetAtt DatabaseSubnetA.AvailabilityZone
-      PubliclyAccessible: false
-      AutoMinorVersionUpgrade: true
-  Reader:
-    Condition: IsProduction
-    DependsOn: Writer
-    Type: AWS::RDS::DBInstance
-    Properties:
-      DBClusterIdentifier: !Ref Database
-      DBInstanceClass: db.serverless
-      Engine: aurora-postgresql
-      AvailabilityZone: !GetAtt DatabaseSubnetB.AvailabilityZone
-      PubliclyAccessible: false
-      AutoMinorVersionUpgrade: true
 
 Outputs:
   VpcId:

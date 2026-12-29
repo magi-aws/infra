@@ -7,7 +7,7 @@ Bảo vệ nhánh `main` và yêu cầu review khi thay đổi workflow, script 
 | Repo | Kiểm tra | Phát hành |
 | --- | --- | --- |
 | [app](https://github.com/magi-aws/app/blob/main/.github/workflows/ci.yml) | Backend, PostgreSQL tạm, build TypeScript và Chromium với một bản agent được ghim | Đẩy `magi/web` và `magi/backend` cùng tag |
-| [multi-agent-system](https://github.com/magi-aws/multi-agent-system/blob/main/.github/workflows/ci.yml) | Test engine, dữ liệu IaCGen trong repo và 1.000 ca fixture | Đẩy `magi/engine` |
+| [multi-agent-system](https://github.com/magi-aws/multi-agent-system/blob/main/.github/workflows/ci.yml) | Test engine với SQLite và PostgreSQL 17, dữ liệu IaCGen trong repo và 1.000 ca fixture | Đẩy `magi/engine` |
 | [infra](../.github/workflows/ci.yml) | cfn-lint ở hai vùng, test cấu hình, phân quyền và thay đổi từng thành phần | [Release staging](../.github/workflows/staging.yml) tạo và thực thi change set đã duyệt |
 
 Cả ba container cùng chạy trong một task ECS. Chỉ infra cập nhật stack
@@ -58,7 +58,7 @@ Duyệt và thực thi thay đổi sau khi kiểm tra quyền và chi phí. Khai
 | --- | --- |
 | Cả ba | `AWS_ACCOUNT_ID`, `AWS_REGION` |
 | app | `PUBLISH_ROLE_ARN` từ `AppPublishRoleArn`, `RDS_CA_SHA256` của [CA RDS](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem) đã kiểm duyệt |
-| multi-agent-system | `PUBLISH_ROLE_ARN` từ `AgentPublishRoleArn` |
+| multi-agent-system | `PUBLISH_ROLE_ARN` từ `AgentPublishRoleArn`, `RDS_CA_SHA256` như app |
 | infra | `PLAN_ROLE_ARN`, `DEPLOY_ROLE_ARN`, `STACK_ROLE_ARN` từ `PlanRoleArn`, `DeployRoleArn`, `StackRoleArn` |
 
 Bật `PUBLISH_ENABLED=true` riêng ở app và agent khi sẵn sàng. Push hoặc chạy

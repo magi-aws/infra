@@ -40,7 +40,9 @@ def prepare_request(stack, images, update_runtime, role, release):
         config = json.loads((AWS_DIR / "staging.json").read_text())
         settings = config["Parameters"]
         if (set(config) != {"Parameters"} or set(settings) & set(IMAGES)
-                or not settings["DatabaseUrlSecret"].startswith("arn:aws:secretsmanager:")):
+                or not settings["DatabaseUrlSecret"].startswith("arn:aws:secretsmanager:")
+                or not settings["EngineDatabaseUrlSecret"].startswith("arn:aws:secretsmanager:")
+                or settings["DatabaseUrlSecret"] == settings["EngineDatabaseUrlSecret"]):
             raise ValueError("Use the staging config example with a secret ARN and no image overrides")
         values.update(settings)
         request["TemplateBody"] = (AWS_DIR / "runtime.yml").read_text()

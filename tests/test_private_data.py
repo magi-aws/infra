@@ -1,4 +1,4 @@
-"""Regression tests for MAGI's CloudFormation network and Aurora trust boundary."""
+"""Regression tests for MAGI's CloudFormation network and RDS trust boundary."""
 from pathlib import Path
 import unittest
 
@@ -49,19 +49,19 @@ class PrivateDataTests(unittest.TestCase):
                          groups["DatabaseClientSecurityGroup"]["SecurityGroupEgress"])
         self.assertEqual([dict(IpProtocol="tcp", FromPort=1, ToPort=1, CidrIp="127.0.0.1/32")],
                          groups["DatabaseSecurityGroup"]["SecurityGroupEgress"])
-        self.assertEqual([db], self.resources["Database"]["Properties"]["VpcSecurityGroupIds"])
+        self.assertEqual([db], self.resources["Database"]["Properties"]["VPCSecurityGroups"])
 
     def test_database_instances_in_isolated_subnets(self):
         self.assertEqual([{"Ref": "DatabaseSubnetA"}, {"Ref": "DatabaseSubnetB"}],
                          self.resources["DatabaseSubnets"]["Properties"]["SubnetIds"])
         self.assertEqual({"Ref": "DatabaseSubnets"}, self.resources["Database"]["Properties"]["DBSubnetGroupName"])
         instances = self.of_type("AWS::RDS::DBInstance")
-        self.assertEqual({"Writer", "Reader"}, set(instances))
-        for name, zone in (("Writer", "A"), ("Reader", "B")):
-            self.assertIs(False, instances[name]["PubliclyAccessible"])
-            self.assertEqual({"Ref": "Database"}, instances[name]["DBClusterIdentifier"])
-            self.assertEqual({"Fn::GetAtt": ["DatabaseSubnet" + zone, "AvailabilityZone"]},
-                             instances[name]["AvailabilityZone"])
+        self.assertEqual({"Database"}, set(instances))
+        db = instances["Database"]
+        self.assertEqual("postgres", db["Engine"])
+        self.assertEqual("postgres17", self.resources["DatabaseParameters"]["Properties"]["Family"])
+        self.assertIs(False, db["PubliclyAccessible"])
+        self.assertEqual({"Fn::If": ["IsProduction", True, False]}, db["MultiAZ"])
 
     def test_tls_credentials_encryption_and_recovery(self):
         cluster = self.resources["Database"]
@@ -69,8 +69,8 @@ class PrivateDataTests(unittest.TestCase):
         self.assertIs(True, settings["StorageEncrypted"])
         self.assertIs(True, settings["ManageMasterUserPassword"])
         self.assertNotIn("MasterUserPassword", settings)
-        self.assertIs(False, settings["EnableHttpEndpoint"])
-        self.assertEqual({"Ref": "DatabaseParameters"}, settings["DBClusterParameterGroupName"])
+        self.assertNotIn("EnableHttpEndpoint", settings)
+        self.assertEqual({"Ref": "DatabaseParameters"}, settings["DBParameterGroupName"])
         self.assertEqual("1", self.resources["DatabaseParameters"]["Properties"]["Parameters"]["rds.force_ssl"])
         self.assertEqual({"Fn::If": ["IsProduction", True, False]}, settings["DeletionProtection"])
         self.assertEqual({"Fn::If": ["IsProduction", 14, 7]}, settings["BackupRetentionPeriod"])

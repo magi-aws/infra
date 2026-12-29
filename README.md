@@ -12,9 +12,14 @@ Dùng `https://<WebHost>` để trò chuyện và `https://<AdminHost>` để qu
 vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow staging](.github/workflows/staging.yml)
 để duyệt change set và cập nhật đúng image trên dịch vụ Fargate dùng chung.
 
-[Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và Aurora, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`. Chưa tạo stack trên AWS.
+[Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và RDS for PostgreSQL 17, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`. Chưa tạo stack trên AWS.
 
 ## Hạ tầng local
+
+`make postgres` tạo mật khẩu chủ DB ngẫu nhiên trong `.env.pg-password` (600,
+Git bỏ qua). Đợi container healthy, rồi chạy `../app/scripts/postgres_setup.py`
+bằng Python của backend để tạo hai schema và hai role có quyền tối thiểu.
+Xem [hướng dẫn chuyển dữ liệu](../app/docs/postgresql.md).
 
 Chạy trong thư mục `infra/`, cần Docker và Docker Compose v2. Không cần build app.
 Các profile độc lập: cần phần nào thì bật phần đó.
@@ -40,7 +45,8 @@ make logs PART=langfuse
 Không dùng Make cũng được:
 
 ```bash
-docker compose --profile postgres up -d
+make .env.pg-password
+docker compose --profile postgres up -d --wait
 docker compose --profile mcp up -d
 docker compose --profile langfuse up -d
 
@@ -61,7 +67,7 @@ Không có profile mặc định trong Compose, nên lệnh `docker compose up` 
 
 | Phần | Địa chỉ trên máy host | Dịch vụ đi kèm |
 | --- | --- | --- |
-| PostgreSQL | `127.0.0.1:55432` | Database `magi`, user `magi` |
+| PostgreSQL | `127.0.0.1:55433` | Database `magi`, role `magi_app` và `magi_engine` |
 | Terraform MCP | `http://127.0.0.1:8765/mcp` | Tra cứu tài liệu Terraform |
 | AWS API MCP | `http://127.0.0.1:8766/mcp` | Chế độ chỉ đọc, chưa gắn AWS credentials |
 | Langfuse | `http://localhost:3000` | Web, worker, PostgreSQL riêng, ClickHouse, Redis, MinIO |
@@ -92,7 +98,6 @@ Dữ liệu Langfuse cũ vẫn ở named volume; có thể chạy lại bằng `
 
 ```dotenv
 # app/backend/.env — cần cài backend[postgres]
-IAC_CONVERSATION_DATABASE_URL=postgresql://magi:magi_test_only@127.0.0.1:55432/magi
 IAC_LANGFUSE_DASHBOARD_URL=http://localhost:3000/project/magi-local
 IAC_LANGFUSE_HEALTH_URL=http://127.0.0.1:3000/api/public/health
 

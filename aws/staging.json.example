@@ -15,6 +15,7 @@
     "ClientId": "exampleclientid",
     "DomainPrefix": "magi-example",
     "EndpointName": "magi-staging",
+    "EngineDatabaseUrlSecret": "arn:aws:secretsmanager:ap-southeast-1:111122223333:secret:magi/engine-db-ABCDEF",
     "DatabaseUrlSecret": "arn:aws:secretsmanager:ap-southeast-1:111122223333:secret:magi/runtime-db-ABCDEF",
     "AlarmTopicArn": "arn:aws:sns:ap-southeast-1:111122223333:magi-staging"
   }
