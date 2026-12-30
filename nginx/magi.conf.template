@@ -1,7 +1,9 @@
 # One nginx for three names: it serves the built pages and forwards API calls (reverse proxy).
-map $http_x_forwarded_proto $public_scheme { default $scheme; https https; }
 resolver 127.0.0.11 valid=5s ipv6=off;
 server_tokens off;
+ssl_certificate /etc/nginx/tls/origin.pem;
+ssl_certificate_key /etc/nginx/tls/private.pem;
+ssl_protocols TLSv1.2 TLSv1.3;
 client_max_body_size 10m;
 add_header X-Content-Type-Options nosniff always;
 add_header Referrer-Policy no-referrer always;
@@ -9,11 +11,20 @@ add_header Referrer-Policy no-referrer always;
 # Unknown names and the bare IP get no answer.
 server {
     listen 80 default_server;
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
     return 444;
 }
 
 server {
     listen 80;
+    server_name magi.${DOMAIN} admin.${DOMAIN} api.${DOMAIN};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
     server_name magi.${DOMAIN};
     root /usr/share/nginx/html;
     set $backend http://backend:8000;
@@ -22,7 +33,7 @@ server {
         proxy_pass $backend$request_uri;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $public_scheme;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 240s;
         proxy_buffering off;
     }
@@ -31,7 +42,8 @@ server {
 }
 
 server {
-    listen 80;
+    listen 443 ssl;
+    http2 on;
     server_name admin.${DOMAIN};
     root /usr/share/nginx/admin;
     set $backend http://backend:8002;
@@ -40,7 +52,7 @@ server {
         proxy_pass $backend$request_uri;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $public_scheme;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 240s;
         proxy_buffering off;
     }
@@ -50,7 +62,8 @@ server {
 
 # For API clients only; both web pages call /api on their own name.
 server {
-    listen 80;
+    listen 443 ssl;
+    http2 on;
     server_name api.${DOMAIN};
     set $backend http://backend:8000;
 
@@ -58,7 +71,7 @@ server {
         proxy_pass $backend$request_uri;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $public_scheme;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 240s;
         proxy_buffering off;
     }

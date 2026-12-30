@@ -20,8 +20,10 @@ services:
       DOMAIN: ${DOMAIN:-sloppers.site}
     volumes:
       - ./nginx/magi.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${TLS_DIR:?}:/etc/nginx/tls:ro
     ports:
-      - ${HTTP_BIND:-127.0.0.1:80}:80
+      - ${BIND_ADDRESS:-127.0.0.1}:80:80
+      - ${BIND_ADDRESS:-127.0.0.1}:443:443
     networks: [web]
     depends_on:
       backend: {condition: service_healthy}
