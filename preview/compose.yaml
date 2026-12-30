@@ -1,0 +1,12 @@
+name: magi-preview
+services:
+  nginx:
+    image: nginx:stable-alpine
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${PREVIEW_USERS:?}:/etc/nginx/users:ro
+      - /home/ubuntu/cer:/etc/nginx/tls:ro
+      - /home/ubuntu/magi-dev/live/app/frontend/dist:/srv/app:ro
+      - /home/ubuntu/magi-dev/live/app/frontend/dist-admin:/srv/admin:ro
