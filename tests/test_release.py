@@ -73,8 +73,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((0, False, 'one'), self.release()[:3])
         self.commit('app', 'three')
         self.commit('multi-agent-system', 'engine')
+        mounted = self.live.parent.stat().st_ino
         self.assertEqual((0, True, 'three'), self.release()[:3])
         self.assertEqual(('three', 'engine'), (self.head(), self.head('multi-agent-system')))
+        self.assertEqual(mounted, self.live.parent.stat().st_ino)
         self.assertEqual((0, False, 'three'), self.release()[:3])
 
     def test_goes_back_once_and_accepts_the_fix(self):

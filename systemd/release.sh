@@ -48,31 +48,35 @@ ln -s "$(readlink -f "$live/app/frontend/node_modules")" "$build/frontend/node_m
 
 ready() {
   for _ in {1..45}; do
-    curl -fsS -o /dev/null --max-time 3 "$health" 2>/dev/null && return
+    curl -fsS -o /dev/null --max-time 3 "$health" 2>/dev/null && return 0 # a bare return inside a trap repeats the old failure
     sleep "${MAGI_POLL:-1}"
   done
   return 1
 }
-swap() { # swap FROM TO: exchange both built folders
+# nginx mounts these two folders, so their contents change and the folders themselves stay.
+# New files come first and old ones leave last, so a page never asks for a file that is missing.
+publish() {
   for folder in dist dist-admin; do
-    rm -rf "$2/$folder"; [[ ! -d "$live/app/frontend/$folder" ]] || mv "$live/app/frontend/$folder" "$2/$folder"
-    mv "$1/$folder" "$live/app/frontend/$folder"
+    mkdir -p "$live/app/frontend/$folder"
+    rsync -rlc --exclude=/index.html "$1/$folder/" "$live/app/frontend/$folder/"
+    rsync -rlc --delete-after "$1/$folder/" "$live/app/frontend/$folder/"
   done
 }
-old="$work/previous"; mkdir -p "$old"
+old="$work/previous"
 back() {
   trap - ERR
   echo "The new version did not start. Going back to the previous one." >&2
   for repo in app multi-agent-system; do git -C "$live/$repo" checkout -q --detach "${now[$repo]}"; done
-  [[ ! -d $old/dist || ! -d $old/dist-admin ]] || swap "$old" "$build/frontend"
+  [[ ! -d $old/dist || ! -d $old/dist-admin ]] || publish "$old"
   $restart
   ready && echo "The previous version is running again." >&2
   exit 1
 }
-rm -rf "$old/dist" "$old/dist-admin"
+rm -rf "$old"; mkdir "$old"
+for folder in dist dist-admin; do [[ ! -d $live/app/frontend/$folder ]] || cp -a "$live/app/frontend/$folder" "$old/"; done
 trap back ERR
 for repo in app multi-agent-system; do git -C "$live/$repo" checkout -q --detach "${next[$repo]}"; done
-swap "$build/frontend" "$old"
+publish "$build/frontend"
 $restart
 ready
 trap - ERR
