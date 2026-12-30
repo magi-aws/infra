@@ -1,0 +1,97 @@
+# nginx is the only public door. Start: docker compose -f app.yaml up -d --build
+name: magi
+x-image: &image
+  image: magi-app:local
+  build:
+    context: ..
+    dockerfile: app/infra/docker/Dockerfile
+  restart: unless-stopped
+services:
+  nginx:
+    build:
+      context: ../app
+      dockerfile: frontend/Dockerfile
+    environment:
+      DOMAIN: ${DOMAIN:-sloppers.site}
+    volumes:
+      - ./nginx/magi.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - ${HTTP_BIND:-127.0.0.1:80}:80
+    networks: [web]
+    depends_on:
+      backend: {condition: service_healthy}
+    restart: unless-stopped
+  backend:
+    <<: *image
+    networks: [web, data]
+    environment:
+      IAC_ENGINE_MODE: http
+      IAC_ENGINE_URL: http://multi-agent:8000
+      IAC_ENGINE_TOKEN: ${ENGINE_TOKEN:?}
+      IAC_CONVERSATION_DATABASE_URL: postgresql://magi_app:${APP_PASSWORD:?}@database:5432/magi
+      IAC_INITIALIZE_SCHEMA: '0'
+      IAC_VERSION_DIRECTORY: /data/code-versions
+      IAC_LLM_PROVIDER: fixture
+      IAC_ALLOWED_HOSTS: magi.${DOMAIN:-sloppers.site},api.${DOMAIN:-sloppers.site},127.0.0.1
+      IAC_ADMIN_ALLOWED_HOSTS: admin.${DOMAIN:-sloppers.site},127.0.0.1
+      IAC_ALLOWED_ORIGIN: https://magi.${DOMAIN:-sloppers.site}
+      IAC_ADMIN_ALLOWED_ORIGIN: https://admin.${DOMAIN:-sloppers.site}
+      # The backend refuses to start on a public name without sign-in.
+      IAC_AUTH_PROVIDER: cognito
+      IAC_COGNITO_POOL_ID: ${COGNITO_POOL_ID:?}
+      IAC_COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID:?}
+      IAC_COGNITO_DOMAIN_PREFIX: ${COGNITO_DOMAIN_PREFIX:?}
+    volumes: ['app-data:/data']
+    depends_on:
+      multi-agent: {condition: service_healthy}
+    healthcheck: &health
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  multi-agent:
+    <<: *image
+    command: [python, -m, iac_agent, --host, 0.0.0.0, --port, '8000']
+    networks: [data, outbound]
+    environment:
+      IAC_API_TOKEN: ${ENGINE_TOKEN:?}
+      IAC_ENGINE_DATABASE_URL: postgresql://magi_engine:${ENGINE_PASSWORD:?}@database:5432/magi
+      IAC_LLM_PROVIDER: fixture
+      IAC_VALIDATION: catalog
+      IAC_WORKFLOW: python
+      IAC_COST_PROVIDER: aws-public
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck: *health
+  migrate:
+    <<: *image
+    restart: 'no'
+    command: [python, /opt/app/scripts/postgres_setup.py]
+    networks: [data]
+    environment:
+      IAC_MIGRATION_DATABASE_URL: postgresql://magi:${POSTGRES_PASSWORD:?}@database:5432/magi
+      APP_PASSWORD: ${APP_PASSWORD:?}
+      ENGINE_PASSWORD: ${ENGINE_PASSWORD:?}
+    depends_on:
+      database: {condition: service_healthy}
+  database:
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    networks: [data]
+    environment:
+      POSTGRES_DB: magi
+      POSTGRES_USER: magi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: ['database:/var/lib/postgresql/data']
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U magi -d magi]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+networks:
+  web:
+  data: {internal: true}
+  outbound:
+volumes:
+  app-data:
+  database:
