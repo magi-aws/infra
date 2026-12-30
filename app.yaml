@@ -1,16 +1,21 @@
-# nginx is the only public door. Start: docker compose -f app.yaml up -d --build
+# MAGI on one machine. nginx is the only public door:
+#   magi.DOMAIN -> app, admin.DOMAIN -> admin, api.DOMAIN -> backend
+# 1. cp app.env.example .env.app && chmod 600 .env.app, then fill it in
+# 2. docker compose -f app.yaml --env-file .env.app up -d --build
 name: magi
 x-image: &image
   image: magi-app:local
   build:
-    context: ..
+    context: ${MAGI_SRC:-..}
     dockerfile: app/infra/docker/Dockerfile
   restart: unless-stopped
 services:
   nginx:
+    image: magi-web:local
     build:
-      context: ../app
-      dockerfile: frontend/Dockerfile
+      context: ${MAGI_SRC:-..}
+      dockerfile: app/infra/docker/Dockerfile
+      target: web
     environment:
       DOMAIN: ${DOMAIN:-sloppers.site}
     volumes:
@@ -21,6 +26,9 @@ services:
     depends_on:
       backend: {condition: service_healthy}
     restart: unless-stopped
+    healthcheck:
+      test: [CMD, nginx, -t]
+      interval: 30s
   backend:
     <<: *image
     networks: [web, data]
