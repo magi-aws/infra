@@ -1,16 +1,16 @@
 # Tạo và xóa tài nguyên AWS
 
-Mỗi file ở đây là một stack. Tên file chính là tên stack, ví dụ `magi-identity.yml`.
+Mỗi file ở đây là một stack, ví dụ `identity.yml` là phần đăng nhập. Trên AWS, stack có thêm chữ `magi-` ở đầu để tách khỏi tài nguyên khác.
 
 | Muốn | Làm |
 | --- | --- |
-| Thêm tài nguyên | Thêm file `magi-<tên>.yml`, thêm tên đó vào `options` trong [stacks.yml](../.github/workflows/stacks.yml), merge vào `main` |
+| Thêm tài nguyên | Thêm file `<tên>.yml`, thêm tên đó vào `options` trong [stacks.yml](../.github/workflows/stacks.yml), merge vào `main` |
 | Xem trước | GitHub → Actions → **Stacks** → Run workflow → `preview` |
 | Tạo hoặc cập nhật | như trên, chọn `apply` |
 | Xóa | như trên, chọn `delete` và gõ lại tên stack |
 
 Không tạo hay sửa tay trên AWS Console, vì lần chạy sau có thể ghi đè.
-Xóa file khỏi thư mục này **không** xóa tài nguyên. `magi-identity` giữ tài khoản người dùng nên đang khóa xóa.
+Xóa file khỏi thư mục này **không** xóa tài nguyên. `identity` giữ tài khoản người dùng nên đang khóa xóa.
 
 ## Cài một lần
 

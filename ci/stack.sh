@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# usage: stack.sh preview|apply|delete NAME [CONFIRM]. stacks/NAME.yml describes the stack called NAME.
+# usage: stack.sh preview|apply|delete NAME [CONFIRM]. stacks/NAME.yml describes the stack magi-NAME on AWS.
 set -euo pipefail
-action=${1:?} name=${2:?} confirm=${3:-}
-[[ $name =~ ^magi-[a-z0-9-]+$ ]] || { echo "Invalid stack name." >&2; exit 2; }
-file="$(dirname "$0")/../stacks/$name.yml"
+action=${1:?} short=${2:?} confirm=${3:-}
+[[ $short =~ ^[a-z][a-z0-9-]+$ ]] || { echo "Invalid stack name." >&2; exit 2; }
+# The AWS roles only reach stacks with this prefix.
+name="magi-$short"
+file="$(dirname "$0")/../stacks/$short.yml"
 : "${STACKS_BUILDER_ARN:?}"
 
 status() { aws cloudformation describe-stacks --stack-name "$name" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || true; }
@@ -58,7 +60,7 @@ case $action in
     done
     echo "$name is still working. Check the CloudFormation console." >&2; exit 1 ;;
   delete)
-    [[ $confirm == "$name" ]] || { echo "Type $name in the confirm box to delete it." >&2; exit 2; }
+    [[ $confirm == "$short" ]] || { echo "Type $short in the confirm box to delete it." >&2; exit 2; }
     # CloudFormation itself refuses when termination protection is on.
     aws cloudformation delete-stack --stack-name "$name" --role-arn "$STACKS_BUILDER_ARN"
     aws cloudformation wait stack-delete-complete --stack-name "$name"

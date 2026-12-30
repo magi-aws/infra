@@ -5,7 +5,7 @@ on:
       stack:
         description: 'Stack (one file in stacks/)'
         type: choice
-        options: [magi-identity]
+        options: [identity]
       action:
         description: 'preview only shows the changes'
         type: choice

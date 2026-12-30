@@ -45,7 +45,7 @@ class StackTests(unittest.TestCase):
         return done, calls, [call[1] for call in calls]
 
     def test_preview_never_applies(self):
-        done, calls, names = self.run_script('preview', 'magi-identity')
+        done, calls, names = self.run_script('preview', 'identity')
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn('| Modify | Pool |', done.stdout)
         self.assertIn('delete-change-set', names)
@@ -53,7 +53,7 @@ class StackTests(unittest.TestCase):
         self.assertNotIn('delete-stack', names)
         create = next(call for call in calls if call[1] == 'create-change-set')
         self.assertEqual([{'ParameterKey': 'Kept', 'UsePreviousValue': True}], json.loads(create[create.index('--parameters') + 1]))
-        done, calls, names = self.run_script('preview', 'magi-identity', state='')
+        done, calls, names = self.run_script('preview', 'identity', state='')
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn('CREATE', next(call for call in calls if call[1] == 'create-change-set'))
         self.assertIn('delete-stack', names)
@@ -62,15 +62,15 @@ class StackTests(unittest.TestCase):
         for env, code, executed in [({}, 0, True), ({'SAME': '1'}, 0, False), ({'BROKEN': '1'}, 1, False),
                                     ({'RESULT': 'UPDATE_ROLLBACK_COMPLETE'}, 1, True)]:
             with self.subTest(env=env):
-                done, _, names = self.run_script('apply', 'magi-identity', **env)
+                done, _, names = self.run_script('apply', 'identity', **env)
                 self.assertEqual(code, done.returncode, done.stderr)
                 self.assertEqual(executed, 'execute-change-set' in names)
 
     def test_delete_needs_the_typed_name(self):
-        for args in [('magi-identity',), ('magi-identity', 'yes'), ('other', 'other')]:
+        for args in [('identity',), ('identity', 'yes'), ('../x', '../x')]:
             done, calls, _ = self.run_script('delete', *args)
             self.assertEqual((2, []), (done.returncode, calls))
-        done, _, names = self.run_script('delete', 'magi-identity', 'magi-identity')
+        done, _, names = self.run_script('delete', 'identity', 'identity')
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertIn('delete-stack', names)
 
@@ -99,7 +99,7 @@ class StackTests(unittest.TestCase):
         self.assertNotIn('iam:', json.dumps(builder['Policies']))
 
     def test_public_sign_in(self):
-        stack, errors = decode(str(ROOT / 'stacks/magi-identity.yml'))
+        stack, errors = decode(str(ROOT / 'stacks/identity.yml'))
         self.assertFalse(errors)
         pool, client = stack['Resources']['Pool'], stack['Resources']['BrowserClient']['Properties']
         self.assertEqual(('Retain', 'ACTIVE'), (pool['DeletionPolicy'], pool['Properties']['DeletionProtection']))
