@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for a new MAGI release every two minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target
