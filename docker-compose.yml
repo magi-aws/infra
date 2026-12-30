@@ -200,6 +200,27 @@ services:
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${LF_REDIS_PASSWORD:-redis_local}
+  # Demo S3 on this machine. Production uses an Amazon S3 bucket and an IAM role instead.
+  s3:
+    image: cgr.dev/chainguard/minio@sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a
+    mem_limit: 256m
+    command: server --address ":9000" --console-address ":9001" /data
+    env_file:
+      - path: .env.s3-root
+        required: false
+    ports:
+      - 127.0.0.1:${S3_PORT:-55490}:9000
+      - 127.0.0.1:${S3_CONSOLE_PORT:-55491}:9001
+    volumes:
+      - s3-data:/data
+    healthcheck:
+      test: [CMD, mc, ready, local]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    profiles:
+      - s3
+    restart: unless-stopped
   langfuse-minio:
     image: cgr.dev/chainguard/minio@sha256:3d31f083d667321d205e35b7aa3cb924677b65428b52843d158a38c2a204070a
     mem_limit: 200m
@@ -228,6 +249,7 @@ services:
     restart: unless-stopped
 volumes:
   postgres-data: {}
+  s3-data: {}
   langfuse-postgres: {}
   langfuse-clickhouse: {}
   langfuse-redis: {}

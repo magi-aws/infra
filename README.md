@@ -133,3 +133,14 @@ cổng trong `.env` trước khi bật phần tương ứng ở đây.
 
 `docker compose --profile '*' down -v` xóa toàn bộ dữ liệu của stack này;
 chỉ dùng khi muốn reset. Kiểm tra cấu hình bằng `make config`.
+
+## S3 lưu code đã tạo
+
+`./s3-setup.sh` bật MinIO (S3 chạy trên máy, chỉ mở ở 127.0.0.1) với bucket riêng tư `magi-code`
+và một tài khoản chỉ dùng được bucket đó. Chạy app với `MAGI_S3=demo ./start-app.sh`.
+
+Khi deploy, tạo bucket Amazon S3 (khoá công khai, bật versioning) và gắn IAM role có `s3:ListBucket`
+trên bucket, `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` trên `bucket/*`; rồi đặt
+`IAC_VERSION_S3_BUCKET=<tên bucket>`. Không đặt `IAC_VERSION_S3_ENDPOINT`, không cần access key.
+
+Chuyển lịch sử cũ lên S3: `python -m iac_studio.versions.s3_store <thư mục code-versions>`.
