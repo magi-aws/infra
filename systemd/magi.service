@@ -1,0 +1,20 @@
+[Unit]
+Description=MAGI app
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/magi-dev/live
+Environment=HOME=/home/ubuntu MAGI_S3=demo MAGI_DB=postgres POSTGRES_PORT=55432
+Environment=IAC_ALLOWED_ORIGIN=https://magi.sloppers.site IAC_ADMIN_ALLOWED_ORIGIN=https://admin.sloppers.site
+Environment=PYTHONPATH=/home/ubuntu/magi-dev/live/app/backend:/home/ubuntu/magi-dev/live/multi-agent-system
+# Sign-in settings (not secrets). Without this file the app must not start in public.
+EnvironmentFile=/home/ubuntu/magi-dev/live/auth.env
+ExecStart=/home/ubuntu/magi-dev/live/start-app.sh 8000
+Restart=always
+RestartSec=5
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

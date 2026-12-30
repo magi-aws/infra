@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: MAGI sign-in for everyone. Email and password with self sign-up, and Google when its client is given.
+Parameters:
+  AppOrigin:
+    Type: String
+    Default: https://magi.sloppers.site
+    AllowedPattern: '^https://[a-z0-9.-]+$'
+  AdminOrigin:
+    Type: String
+    Default: https://admin.sloppers.site
+    AllowedPattern: '^https://[a-z0-9.-]+$'
+  DomainPrefix:
+    Type: String
+    Default: magi-sloppers
+    AllowedPattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+    Description: Sign-in page address, unique in the Region
+  GoogleClientId:
+    Type: String
+    Default: ''
+    Description: Leave empty to start with email and password only
+  GoogleClientSecret:
+    Type: String
+    Default: ''
+    NoEcho: true
+Conditions:
+  Google: !Not [!Equals [!Ref GoogleClientId, '']]
+Resources:
+  Pool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DeletionProtection: ACTIVE
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      UserAttributeUpdateSettings:
+        AttributesRequireVerificationBeforeUpdate: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireUppercase: false
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 2
+      VerificationMessageTemplate:
+        DefaultEmailOption: CONFIRM_WITH_CODE
+        EmailSubject: Mã xác nhận MAGI
+        EmailMessage: 'Mã xác nhận tài khoản MAGI của bạn là {####}. Nếu bạn không đăng ký, hãy bỏ qua email này.'
+  Domain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref DomainPrefix
+      UserPoolId: !Ref Pool
+      ManagedLoginVersion: 2
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admins
+      UserPoolId: !Ref Pool
+  ApiScopes:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref Pool
+      Identifier: magi
+      Name: MAGI
+      Scopes:
+        - ScopeName: api
+          ScopeDescription: Access the MAGI workspace API
+  GoogleProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: Google
+    Properties:
+      UserPoolId: !Ref Pool
+      ProviderName: Google
+      ProviderType: Google
+      ProviderDetails:
+        client_id: !Ref GoogleClientId
+        client_secret: !Ref GoogleClientSecret
+        authorize_scopes: openid email
+      AttributeMapping:
+        email: email
+        email_verified: email_verified
+  BrowserClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ApiScopes
+    Properties:
+      UserPoolId: !Ref Pool
+      GenerateSecret: false
+      # The reference makes the client wait for the provider.
+      SupportedIdentityProviders: !If [Google, [COGNITO, !Ref GoogleProvider], [COGNITO]]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, magi/api]
+      CallbackURLs: [!Sub '${AppOrigin}/', !Sub '${AdminOrigin}/']
+      LogoutURLs: [!Sub '${AppOrigin}/', !Sub '${AdminOrigin}/']
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 7
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+  LoginPages:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientId: !Ref BrowserClient
+      UseCognitoProvidedValues: true
+Outputs:
+  PoolId:
+    Value: !Ref Pool
+  ClientId:
+    Value: !Ref BrowserClient
+  DomainPrefix:
+    Value: !Ref DomainPrefix
+  GoogleRedirectUri:
+    Description: Paste into the Google client as an authorized redirect URI
+    Value: !Sub 'https://${DomainPrefix}.auth.${AWS::Region}.amazoncognito.com/oauth2/idpresponse'
