@@ -1,0 +1,54 @@
+name: Stacks
+on:
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: 'Stack (one file in stacks/)'
+        type: choice
+        options: [magi-identity]
+      action:
+        description: 'preview only shows the changes'
+        type: choice
+        options: [preview, apply, delete]
+        default: preview
+      confirm:
+        description: 'To delete, type the stack name'
+        type: string
+        required: false
+
+concurrency:
+  group: stack-${{ inputs.stack }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'magi-aws/infra' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  run:
+    needs: verify
+    runs-on: ubuntu-24.04
+    # The AWS role trusts only this environment. Limit it to main and add yourself as reviewer.
+    environment: aws
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.STACKS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: stacks-${{ github.run_id }}
+      - env:
+          ACTION: ${{ inputs.action }}
+          STACK: ${{ inputs.stack }}
+          CONFIRM: ${{ inputs.confirm }}
+          STACKS_BUILDER_ARN: ${{ vars.STACKS_BUILDER_ARN }}
+        run: ci/stack.sh "$ACTION" "$STACK" "$CONFIRM"

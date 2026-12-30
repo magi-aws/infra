@@ -12,7 +12,9 @@ Dùng `https://<WebHost>` để trò chuyện và `https://<AdminHost>` để qu
 vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow staging](.github/workflows/staging.yml)
 để duyệt change set và cập nhật đúng image trên dịch vụ Fargate dùng chung.
 
-[Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và RDS for PostgreSQL 17, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`. Chưa tạo stack trên AWS.
+[Tạo và xóa tài nguyên bằng GitHub Actions](stacks/README.md): mỗi file trong `stacks/` là một stack, chạy bằng workflow **Stacks**.
+
+[Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và RDS for PostgreSQL 17, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`.
 
 ## Hạ tầng local
 

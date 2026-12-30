@@ -1,0 +1,108 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Lets the MAGI infra repository manage the magi-* stacks through GitHub Actions, without access keys.
+Parameters:
+  CreateProvider:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: Choose false when this account already trusts GitHub Actions
+  Repository:
+    Type: String
+    Default: magi-aws/infra
+    AllowedPattern: '^magi-aws(@[0-9]+)?/infra(@[0-9]+)?$'
+Conditions:
+  NewProvider: !Equals [!Ref CreateProvider, 'true']
+Resources:
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NewProvider
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  RunnerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Borrowed by the Stacks workflow. It can only ask CloudFormation to work on magi-* stacks.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - NewProvider
+                - !Ref GitHubProvider
+                - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${Repository}:environment:aws'
+      Policies:
+        - PolicyName: stacks
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [cloudformation:ValidateTemplate, cloudformation:GetTemplateSummary]
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:DeleteStack
+                Resource: !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/magi-*/*'
+              # These roles would otherwise be able to widen their own permissions.
+              - Effect: Deny
+                Action: cloudformation:*
+                Resource: !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt BuilderRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+  BuilderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Used by CloudFormation to build what the templates describe. Add a service here before a stack needs it.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: services
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: cognito-idp:*
+                Resource: !Sub 'arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*'
+              - Effect: Allow
+                Action: [cognito-idp:CreateUserPool, cognito-idp:DescribeUserPoolDomain]
+                Resource: '*'
+              - Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub 'arn:aws:s3:::magi-*-${AWS::AccountId}'
+                  - !Sub 'arn:aws:s3:::magi-*-${AWS::AccountId}/*'
+Outputs:
+  RunnerRoleArn:
+    Description: GitHub variable STACKS_ROLE_ARN
+    Value: !GetAtt RunnerRole.Arn
+  BuilderRoleArn:
+    Description: GitHub variable STACKS_BUILDER_ARN
+    Value: !GetAtt BuilderRole.Arn

@@ -3,7 +3,7 @@
 ## Phạm vi kiểm tra cục bộ
 
 Từ `infra/`, chạy `uv run --no-project --with cfn-lint==1.64.0 make check-aws` để
-kiểm tra năm template gồm [CI/CD](../ci/README.md) ở `us-east-1` và `ap-southeast-1` cùng các test cấu hình.
+kiểm tra các template gồm [CI/CD](../ci/README.md) ở `us-east-1` và `ap-southeast-1` cùng các test cấu hình.
 Từ `app/frontend/`, chạy `npm run test:aws-local` sau khi [cài môi trường test](../../app/docs/testing.md#local-aws-integration-checks).
 Hai lệnh này không tạo tài nguyên AWS. Chưa xác nhận IAM, mạng, giá, quota hay khả năng tạo stack thật.
 

@@ -53,6 +53,7 @@ check-private-data:
 .PHONY: check-aws
 check-aws:
 	cfn-lint -r us-east-1 ap-southeast-1 -t aws/*.yml
+	cfn-lint -r ap-southeast-2 -t stacks/*.yml aws/github-stacks.yml
 	python -m unittest discover -s tests -v
 
 .PHONY: ci
