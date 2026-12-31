@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: One-time GitHub Actions access to deploy the production stack
+Description: One-time GitHub Actions access to deploy the production stacks
 Parameters:
   RepositorySubject:
     Type: String
@@ -123,10 +123,20 @@ Resources:
                   - iam:UntagInstanceProfile
                 Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/iac-generator-prod-*'
               - Effect: Allow
+                Resource: !Sub 'arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:model-package-group/iac-generator-prod-*'
+                Action:
+                  - sagemaker:CreateModelPackageGroup
+                  - sagemaker:DescribeModelPackageGroup
+                  - sagemaker:DeleteModelPackageGroup
+                  - sagemaker:GetModelPackageGroupPolicy
+                  - sagemaker:AddTags
+                  - sagemaker:DeleteTags
+                  - sagemaker:ListTags
+              - Effect: Allow
                 Action: [ssm:GetParameters, ssm:GetParameter]
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
               - Effect: Allow
-                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-generator-prod-${AWS::AccountId}-${AWS::Region}'
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-generator-prod-*-${AWS::AccountId}-${AWS::Region}'
                 Action:
                   - s3:CreateBucket
                   - s3:DeleteBucket
@@ -206,8 +216,8 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:route-table/*'
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*'
                 Condition:
-                  StringEquals:
-                    ec2:ResourceTag/aws:cloudformation:stack-name: iac-generator-prod
+                  StringLike:
+                    ec2:ResourceTag/aws:cloudformation:stack-name: iac-generator-prod-*
               - Effect: Allow
                 Action:
                   - ec2:CreateTags
@@ -257,10 +267,10 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
-                Action: [cloudformation:ValidateTemplate, cloudformation:GetTemplateSummary]
+                Action: [cloudformation:ValidateTemplate, cloudformation:GetTemplateSummary, cloudformation:ListExports, cloudformation:ListImports]
                 Resource: '*'
               - Effect: Allow
-                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/iac-generator-prod/*'
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/iac-generator-prod-*/*'
                 Action:
                   - cloudformation:CreateChangeSet
                   - cloudformation:DescribeChangeSet

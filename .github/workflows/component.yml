@@ -1,14 +1,14 @@
-name: Deploy infrastructure
+name: Deploy one component
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      action:
-        description: plan shows the changes, apply builds them, destroy removes everything
-        type: choice
+      component:
+        type: string
         required: true
-        default: plan
-        options: [plan, apply, destroy]
+      action:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 30
     env:
       ACTION: ${{ inputs.action }}
+      COMPONENT: ${{ inputs.component }}
       BUILDER_ARN: ${{ vars.CLOUDFORMATION_ROLE_ARN }}
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_PAGER: ''
@@ -44,8 +45,8 @@ jobs:
       - name: Check the template
         if: env.ACTION != 'destroy'
         run: |
-          pipx run --spec cfn-lint==1.64.0 cfn-lint aws/github-access.yml stacks/production.yml
-          aws cloudformation validate-template --template-body file://stacks/production.yml >/dev/null
+          pipx run --spec cfn-lint==1.64.0 cfn-lint aws/github-access.yml stacks/*/*.yml
+          aws cloudformation validate-template --template-body "file://stacks/${COMPONENT/-//}.yml" >/dev/null
 
       - name: Show the planned changes
         if: env.ACTION != 'destroy'
@@ -59,8 +60,8 @@ jobs:
         if: env.ACTION == 'apply'
         run: bash ci/deploy.sh outputs
 
-      - name: Empty the bucket
-        if: env.ACTION == 'destroy'
+      - name: Empty the buckets
+        if: env.ACTION == 'destroy' && endsWith(env.COMPONENT, '-storage')
         run: bash ci/deploy.sh empty
 
       - name: Delete the stack

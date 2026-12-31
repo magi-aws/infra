@@ -14,8 +14,20 @@ vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow sta
 
 ### Tạo hạ tầng bằng GitHub Actions
 
-[stacks/production.yml](stacks/production.yml) mô tả VPC, EC2, S3 và IAM role. Vào **Actions → Deploy infrastructure → Run workflow**
-rồi chọn `plan`, `apply` hoặc `destroy`. GitHub mượn role trong [github-access.yml](aws/github-access.yml), không dùng access key.
+Mỗi thành phần có một template trong `stacks/` và một workflow riêng trong tab **Actions**.
+
+| Workflow | Template |
+| --- | --- |
+| App 1 - Network | [app/network.yml](stacks/app/network.yml) |
+| App 2 - Storage | [app/storage.yml](stacks/app/storage.yml) |
+| App 3 - IAM role | [app/iam.yml](stacks/app/iam.yml) |
+| App 4 - Server | [app/server.yml](stacks/app/server.yml) |
+| LLM 1 - Storage | [llm/storage.yml](stacks/llm/storage.yml) |
+| LLM 2 - IAM role | [llm/iam.yml](stacks/llm/iam.yml) |
+| LLM 3 - Model Registry | [llm/registry.yml](stacks/llm/registry.yml) |
+
+Bấm **Run workflow** rồi chọn `plan`, `apply` hoặc `destroy`. Khi xóa thì đi ngược từ số lớn về số nhỏ.
+GitHub mượn role trong [github-access.yml](aws/github-access.yml), không dùng access key.
 
 ## Hạ tầng local
 

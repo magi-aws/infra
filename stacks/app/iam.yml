@@ -1,0 +1,41 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: IAM role the server uses to reach S3 and Session Manager
+
+Resources:
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'iac-generator-prod-server-${AWS::Region}'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iac-generator-prod-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: OutputFiles
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !ImportValue iac-generator-prod-app-storage-BucketArn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Join ['', [!ImportValue iac-generator-prod-app-storage-BucketArn, '/*']]
+      Tags: [{Key: Name, Value: iac-generator-prod-server}]
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub 'iac-generator-prod-profile-${AWS::Region}'
+      Roles: [!Ref HostRole]
+
+Outputs:
+  RoleName:
+    Value: !Ref HostRole
+  InstanceProfile:
+    Value: !Ref Profile
+    Export: {Name: !Sub '${AWS::StackName}-InstanceProfile'}

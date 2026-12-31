@@ -1,0 +1,80 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Training data and model files for the LLM
+
+Resources:
+  TrainingData:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub 'iac-generator-prod-training-data-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      Tags: [{Key: Name, Value: iac-generator-prod-training-data}]
+  TrainingDataRequireTLS:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref TrainingData
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt TrainingData.Arn, !Sub '${TrainingData.Arn}/*']
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+  ModelFiles:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub 'iac-generator-prod-model-files-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      Tags: [{Key: Name, Value: iac-generator-prod-model-files}]
+  ModelFilesRequireTLS:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ModelFiles
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt ModelFiles.Arn, !Sub '${ModelFiles.Arn}/*']
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+Outputs:
+  TrainingDataBucketName:
+    Value: !Ref TrainingData
+  TrainingDataBucketArn:
+    Value: !GetAtt TrainingData.Arn
+    Export: {Name: !Sub '${AWS::StackName}-TrainingDataBucketArn'}
+  ModelFilesBucketName:
+    Value: !Ref ModelFiles
+  ModelFilesBucketArn:
+    Value: !GetAtt ModelFiles.Arn
+    Export: {Name: !Sub '${AWS::StackName}-ModelFilesBucketArn'}

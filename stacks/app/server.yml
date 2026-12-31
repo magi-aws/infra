@@ -1,0 +1,73 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: EC2 server that runs the generator
+Parameters:
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  Host:
+    Type: AWS::EC2::Instance
+    CreationPolicy:
+      ResourceSignal:
+        Count: 1
+        Timeout: PT15M
+    Properties:
+      InstanceType: t3.small
+      ImageId: !Ref ImageId
+      IamInstanceProfile: !ImportValue iac-generator-prod-app-iam-InstanceProfile
+      SubnetId: !ImportValue iac-generator-prod-app-network-SubnetId
+      SecurityGroupIds: [!ImportValue iac-generator-prod-app-network-SecurityGroupId]
+      MetadataOptions:
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 20
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags: [{Key: Name, Value: iac-generator-prod-server}]
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            set -euxo pipefail
+            signal_stack() {
+              result=$?
+              /opt/aws/bin/cfn-signal -e "$result" --stack '${AWS::StackName}' --resource Host --region '${AWS::Region}'
+            }
+            trap signal_stack EXIT
+            dnf install -y aws-cfn-bootstrap
+            dnf install -y git
+            umask 022
+            export UV_UNMANAGED_INSTALL=/usr/local/bin
+            export UV_PYTHON_INSTALL_DIR=/opt/iac-generator/python
+            export PATH="/usr/local/bin:$PATH"
+            curl -LsSf https://astral.sh/uv/install.sh | sh
+            mkdir -p /opt/iac-generator
+            cd /opt/iac-generator
+            git clone https://github.com/magi-aws/multi-agent-system.git
+            cd multi-agent-system
+            git checkout --detach 7ffa667a4ac9d9d1b045915c49345af74babaafa
+            uv venv --python 3.12 .venv
+            source .venv/bin/activate
+            uv pip install -e . cfn-lint==1.64.0
+            chmod -R a+rX /opt/iac-generator
+            # Session Manager may create ssm-user only on the first connection.
+            install -d -m 1777 .iac-agent
+            cat > /etc/profile.d/iac-generator.sh <<'PROFILE'
+            export LLM_PROVIDER=fixture
+            export IAC_VALIDATION=catalog
+            export IAC_TRACE_PROVIDER=disabled
+            export OUTPUT_BUCKET='${Bucket}'
+            PROFILE
+            source /etc/profile.d/iac-generator.sh
+            python -m iac_agent.cli --help
+          - Bucket: !ImportValue iac-generator-prod-app-storage-BucketName
+
+Outputs:
+  InstanceId:
+    Value: !Ref Host
+  SessionUrl:
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Host}?region=${AWS::Region}'
