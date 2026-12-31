@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: One-time GitHub Actions access for the IaC workshop
+Description: One-time GitHub Actions access to deploy the production stack
 Parameters:
   RepositorySubject:
     Type: String
@@ -19,11 +19,11 @@ Resources:
     Properties:
       Url: https://token.actions.githubusercontent.com
       ClientIdList: [sts.amazonaws.com]
-      Tags: [{Key: Name, Value: iac-workshop-github}]
+      Tags: [{Key: Name, Value: iac-generator-prod-github}]
   Boundary:
     Type: AWS::IAM::ManagedPolicy
     Properties:
-      ManagedPolicyName: iac-workshop-boundary
+      ManagedPolicyName: iac-generator-prod-boundary
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -57,17 +57,17 @@ Resources:
               - ec2messages:SendReply
           - Effect: Allow
             Action: s3:ListBucket
-            Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-workshop-*'
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-generator-prod-*'
           - Effect: Allow
             Action: [s3:GetObject, s3:PutObject]
-            Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-workshop-*/*'
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-generator-prod-*/*'
 
   # Keep both access roles outside the instance role namespace.
   Builder:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub 'workshop-cfn-builder-${AWS::Region}'
-      Tags: [{Key: Name, Value: iac-workshop-builder}]
+      RoleName: !Sub 'cloudformation-deploy-prod-${AWS::Region}'
+      Tags: [{Key: Name, Value: iac-generator-prod-builder}]
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -78,25 +78,25 @@ Resources:
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
       Policies:
-        - PolicyName: BuildWorkshop
+        - PolicyName: BuildStack
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
                 Action: [iam:CreateRole, iam:PutRolePolicy]
-                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-workshop-*'
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-generator-prod-*'
                 Condition:
                   ArnEquals:
                     iam:PermissionsBoundary: !Ref Boundary
               - Effect: Allow
                 Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
-                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-workshop-*'
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-generator-prod-*'
                 Condition:
                   ArnEquals:
                     iam:PolicyARN: !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
               - Effect: Allow
                 Action: iam:PassRole
-                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-workshop-*'
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-generator-prod-*'
                 Condition:
                   StringEquals:
                     iam:PassedToService: ec2.amazonaws.com
@@ -111,7 +111,7 @@ Resources:
                   - iam:UntagRole
                   - iam:DeleteRolePolicy
                   - iam:DeleteRole
-                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-workshop-*'
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/iac-generator-prod-*'
               - Effect: Allow
                 Action:
                   - iam:CreateInstanceProfile
@@ -121,12 +121,12 @@ Resources:
                   - iam:DeleteInstanceProfile
                   - iam:TagInstanceProfile
                   - iam:UntagInstanceProfile
-                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/iac-workshop-*'
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/iac-generator-prod-*'
               - Effect: Allow
                 Action: [ssm:GetParameters, ssm:GetParameter]
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
               - Effect: Allow
-                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-workshop-${AWS::AccountId}-${AWS::Region}'
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-generator-prod-${AWS::AccountId}-${AWS::Region}'
                 Action:
                   - s3:CreateBucket
                   - s3:DeleteBucket
@@ -207,7 +207,7 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*'
                 Condition:
                   StringEquals:
-                    ec2:ResourceTag/aws:cloudformation:stack-name: iac-workshop
+                    ec2:ResourceTag/aws:cloudformation:stack-name: iac-generator-prod
               - Effect: Allow
                 Action:
                   - ec2:CreateTags
@@ -235,8 +235,8 @@ Resources:
   Runner:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub 'workshop-github-runner-${AWS::Region}'
-      Tags: [{Key: Name, Value: iac-workshop-runner}]
+      RoleName: !Sub 'github-deploy-prod-${AWS::Region}'
+      Tags: [{Key: Name, Value: iac-generator-prod-runner}]
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -250,9 +250,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub '${RepositorySubject}:environment:workshop'
+                token.actions.githubusercontent.com:sub: !Sub '${RepositorySubject}:environment:production'
       Policies:
-        - PolicyName: ManageWorkshop
+        - PolicyName: ManageStack
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
@@ -260,7 +260,7 @@ Resources:
                 Action: [cloudformation:ValidateTemplate, cloudformation:GetTemplateSummary]
                 Resource: '*'
               - Effect: Allow
-                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/iac-workshop/*'
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/iac-generator-prod/*'
                 Action:
                   - cloudformation:CreateChangeSet
                   - cloudformation:DescribeChangeSet
@@ -280,10 +280,10 @@ Resources:
                     iam:PassedToService: cloudformation.amazonaws.com
               - Effect: Allow
                 Action: [s3:ListBucketVersions, s3:ListBucket]
-                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-workshop-*'
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-generator-prod-*'
               - Effect: Allow
                 Action: [s3:DeleteObject, s3:DeleteObjectVersion]
-                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-workshop-*/*'
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::iac-generator-prod-*/*'
 
 Outputs:
   RunnerRoleArn:

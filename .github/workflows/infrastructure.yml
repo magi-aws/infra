@@ -1,0 +1,68 @@
+name: Deploy infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: plan shows the changes, apply builds them, destroy removes everything
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply, destroy]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 30
+    env:
+      ACTION: ${{ inputs.action }}
+      BUILDER_ARN: ${{ vars.CLOUDFORMATION_ROLE_ARN }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_PAGER: ''
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check the template
+        if: env.ACTION != 'destroy'
+        run: |
+          pipx run --spec cfn-lint==1.64.0 cfn-lint aws/github-access.yml stacks/production.yml
+          aws cloudformation validate-template --template-body file://stacks/production.yml >/dev/null
+
+      - name: Show the planned changes
+        if: env.ACTION != 'destroy'
+        run: bash ci/deploy.sh plan
+
+      - name: Apply the changes
+        if: env.ACTION == 'apply'
+        run: bash ci/deploy.sh apply
+
+      - name: Show the outputs
+        if: env.ACTION == 'apply'
+        run: bash ci/deploy.sh outputs
+
+      - name: Empty the bucket
+        if: env.ACTION == 'destroy'
+        run: bash ci/deploy.sh empty
+
+      - name: Delete the stack
+        if: env.ACTION == 'destroy'
+        run: bash ci/deploy.sh delete
