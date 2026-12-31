@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-stack=iac-workshop
-change="workshop-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+[[ $COMPONENT =~ ^(app-(network|storage|iam|server)|llm-(storage|iam|registry))$ ]] || { echo 'Unknown component' >&2; exit 1; }
+stack="iac-generator-prod-$COMPONENT"
+change="deploy-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 account=$(cut -d: -f5 <<< "$BUILDER_ARN")
-[[ $account =~ ^[0-9]{12}$ ]] || { echo 'Check WORKSHOP_BUILDER_ARN' >&2; exit 1; }
+[[ $account =~ ^[0-9]{12}$ ]] || { echo 'Check CLOUDFORMATION_ROLE_ARN' >&2; exit 1; }
 
 summary() { tee -a "$GITHUB_STEP_SUMMARY"; }
 cfn() {
@@ -53,7 +54,7 @@ plan() {
   esac
   cfn create-change-set --change-set-name "$change" --change-set-type "$kind" \
     --role-arn "$BUILDER_ARN" --capabilities CAPABILITY_NAMED_IAM \
-    --template-body file://stacks/workshop.yml >/dev/null
+    --template-body "file://stacks/${COMPONENT/-//}.yml" >/dev/null
   trap cleanup_plan EXIT
   if ! aws cloudformation wait change-set-create-complete --stack-name "$stack" \
     --change-set-name "$change" 2>/dev/null; then
@@ -71,7 +72,7 @@ plan() {
   cfn describe-change-set --change-set-name "$change" --output json |
     jq -r '"## Planned changes", "| Action | Resource | Type | Replacement |", "|---|---|---|---|",
       (.Changes[].ResourceChange | "| \(.Action) | \(.LogicalResourceId) | \(.ResourceType) | \(.Replacement // "-") |")' | summary
-  if [[ $ACTION == create ]]; then
+  if [[ $ACTION == apply ]]; then
     echo "PLAN=$kind" >> "$GITHUB_ENV"
     trap - EXIT
   fi
@@ -98,17 +99,8 @@ outputs() {
 }
 
 empty_bucket() {
-  local state bucket result
-  state=$(lookup)
-  bucket=$(jq -r '.Outputs[]? | select(.OutputKey == "BucketName") | .OutputValue' <<< "$state")
-  if [[ -z $bucket ]]; then
-    echo 'No bucket output. Skipping object deletion.'
-    return
-  fi
-  [[ $bucket == "iac-workshop-$account-$AWS_REGION" ]] || { echo 'Unexpected bucket name.' >&2; return 1; }
-  # Use a file so a page of long keys cannot exceed the shell argument limit.
-  batch=$(mktemp)
-  trap 'rm -f "$batch"' EXIT
+  local bucket=$1 result
+  [[ $bucket == iac-generator-prod-*"-$account-$AWS_REGION" ]] || { echo 'Unexpected bucket name.' >&2; return 1; }
   # Fetch the first page again after deleting it, including any delete markers.
   while true; do
     aws s3api list-object-versions --bucket "$bucket" --expected-bucket-owner "$account" \
@@ -117,21 +109,32 @@ empty_bucket() {
     if jq -e '.Objects | length == 0' "$batch" >/dev/null; then break; fi
     result=$(aws s3api delete-objects --bucket "$bucket" --expected-bucket-owner "$account" \
       --delete "file://$batch" --output json)
-    if jq -e '.Errors | length > 0' <<< "$result" >/dev/null; then
+    if [[ -n $result ]] && jq -e '.Errors | length > 0' <<< "$result" >/dev/null; then
       echo 'Some versions could not be deleted.' >&2
       return 1
     fi
   done
 }
 
+empty_buckets() {
+  local state bucket
+  state=$(lookup)
+  # Use a file so a page of long keys cannot exceed the shell argument limit.
+  batch=$(mktemp)
+  trap 'rm -f "$batch"' EXIT
+  while read -r bucket; do
+    empty_bucket "$bucket"
+  done < <(jq -r '.Outputs[]? | select(.OutputKey | endswith("BucketName")) | .OutputValue' <<< "$state")
+}
+
 case "$1" in
   plan) plan ;;
-  create) create ;;
+  apply) create ;;
   outputs) outputs ;;
-  empty) empty_bucket ;;
+  empty) empty_buckets ;;
   delete)
     state=$(lookup)
     if [[ $state != '{}' ]]; then delete_stack; fi
-    echo 'Workshop stack removed or already absent.' | summary ;;
+    echo 'Stack removed or already absent.' | summary ;;
   *) exit 2 ;;
 esac

@@ -1,0 +1,34 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: IAM role SageMaker uses to read the model files
+
+Resources:
+  ModelRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'iac-generator-prod-llm-${AWS::Region}'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iac-generator-prod-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: sagemaker.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: ReadModelFiles
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !ImportValue iac-generator-prod-llm-storage-ModelFilesBucketArn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Join ['', [!ImportValue iac-generator-prod-llm-storage-ModelFilesBucketArn, '/*']]
+      Tags: [{Key: Name, Value: iac-generator-prod-llm}]
+
+Outputs:
+  RoleArn:
+    Value: !GetAtt ModelRole.Arn

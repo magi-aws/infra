@@ -12,10 +12,22 @@ vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow sta
 
 [Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và Aurora, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`. Chưa tạo stack trên AWS.
 
-### Môi trường thực hành
+### Tạo hạ tầng bằng GitHub Actions
 
-[stacks/workshop.yml](stacks/workshop.yml) mô tả VPC, EC2, S3 và IAM role. Vào **Actions → Create infrastructure → Run workflow**
-rồi chọn `preview`, `create` hoặc `delete`. GitHub mượn role trong [github-access.yml](aws/github-access.yml), không dùng access key.
+Mỗi thành phần có một template trong `stacks/` và một workflow riêng trong tab **Actions**.
+
+| Workflow | Template |
+| --- | --- |
+| App 1 - Network | [app/network.yml](stacks/app/network.yml) |
+| App 2 - Storage | [app/storage.yml](stacks/app/storage.yml) |
+| App 3 - IAM role | [app/iam.yml](stacks/app/iam.yml) |
+| App 4 - Server | [app/server.yml](stacks/app/server.yml) |
+| LLM 1 - Storage | [llm/storage.yml](stacks/llm/storage.yml) |
+| LLM 2 - IAM role | [llm/iam.yml](stacks/llm/iam.yml) |
+| LLM 3 - Model Registry | [llm/registry.yml](stacks/llm/registry.yml) |
+
+Bấm **Run workflow** rồi chọn `plan`, `apply` hoặc `destroy`. Khi xóa thì đi ngược từ số lớn về số nhỏ.
+GitHub mượn role trong [github-access.yml](aws/github-access.yml), không dùng access key.
 
 ## Hạ tầng local
 
