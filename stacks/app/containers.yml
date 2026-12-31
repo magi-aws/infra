@@ -86,7 +86,6 @@ Resources:
             - {Name: IAC_DEPLOYMENT_ENABLED, Value: '0'}
             - {Name: IAC_MCP_TERRAFORM_URL, Value: 'http://127.0.0.1:8765/mcp'}
             - {Name: IAC_MCP_AWS_KNOWLEDGE_URL, Value: 'https://knowledge-mcp.global.api.aws'}
-            - {Name: OUTPUT_BUCKET, Value: !ImportValue iac-generator-prod-app-storage-BucketName}
             - {Name: AWS_DEFAULT_REGION, Value: !Ref AWS::Region}
           Secrets:
             - {Name: IAC_API_TOKEN, ValueFrom: !Ref EngineToken}

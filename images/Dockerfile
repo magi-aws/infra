@@ -12,7 +12,7 @@ FROM ${ENGINE} AS engine
 USER root
 COPY rds.pem /etc/ssl/certs/rds.pem
 RUN chmod 444 /etc/ssl/certs/rds.pem && \
-    pip install --no-cache-dir cfn-lint==1.64.0 awscli && \
+    pip install --no-cache-dir cfn-lint==1.64.0 && \
     install -d -o magi -g magi /opt/engine/.iac-agent
 USER magi
 
