@@ -1,4 +1,4 @@
-name: App 6 - Sign-in
+name: App - Sign-in
 
 on:
   workflow_dispatch:

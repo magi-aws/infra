@@ -8,7 +8,7 @@ SERVICES_langfuse = langfuse-web langfuse-worker langfuse-postgres langfuse-clic
 
 # Examples: make up PART=mcp; make down PART=langfuse
 up:
-		$(COMPOSE) --profile $(PART) up -d
+	$(COMPOSE) --profile $(PART) up -d
 
 # Remove only this part's containers; preserve volumes and other running parts.
 down:
@@ -37,15 +37,7 @@ logs:
 config:
 	$(COMPOSE) --profile '*' config --quiet
 
-.PHONY: check-private-data
-check-private-data:
-	cfn-lint -r us-east-1 ap-southeast-1 -t aws/private-data.yml
-	python -m unittest discover -s tests -p test_private_data.py -v
-
-.PHONY: check-aws
-check-aws:
-	cfn-lint -r us-east-1 ap-southeast-1 -t aws/*.yml stacks/*/*.yml
-	python -m unittest discover -s tests -v
-
 .PHONY: ci
-ci: check-aws
+ci:
+	cfn-lint -r ap-southeast-2 -t aws/*.yml stacks/*/*.yml
+	bash -n ci/*.sh

@@ -1,4 +1,4 @@
-name: LLM 2 - IAM role
+name: LLM - IAM role
 
 on:
   workflow_dispatch:

@@ -1,4 +1,4 @@
-name: App 5 - Load Balancer
+name: App - Load Balancer
 
 on:
   workflow_dispatch:

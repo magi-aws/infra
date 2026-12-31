@@ -1,152 +1,57 @@
-# Hạ tầng MAGI AWS
+# Hạ tầng của Multi-Agent-Generation-IaC-for-AWS
 
-Xem [kế hoạch phát hành trên AWS](RELEASE-PLAN.md) để theo dõi CloudFormation,
-Cognito, Lambda, ECS Fargate, SageMaker AI, CloudWatch, ElastiCache và điều kiện mở beta.
-Các profile dưới đây phục vụ local. Cấu hình production dự kiến chỉ dùng dịch vụ AWS.
+Hạ tầng viết bằng CloudFormation và triển khai qua GitHub Actions.
 
-## Hạ tầng AWS
+## Các thành phần
 
-[GitHub Actions cho ba repo](ci/README.md) chạy CI riêng. App và agent xuất image
-vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow staging](.github/workflows/staging.yml)
-để duyệt change set và cập nhật đúng image trên dịch vụ Fargate dùng chung.
+Mỗi thành phần có một template và một workflow riêng.
 
-[Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và Aurora, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`. Chưa tạo stack trên AWS.
-
-### Tạo hạ tầng bằng GitHub Actions
-
-Mỗi thành phần có một template trong `stacks/` và một workflow riêng trong tab **Actions**.
-
-| Workflow | Template |
-| --- | --- |
-| App 1 - Network | [app/network.yml](stacks/app/network.yml) |
-| App 2 - Storage | [app/storage.yml](stacks/app/storage.yml) |
-| App 3 - Database | [app/database.yml](stacks/app/database.yml) |
-| App 4 - Images | [app/images.yml](stacks/app/images.yml) |
-| App 5 - Load Balancer | [app/loadbalancer.yml](stacks/app/loadbalancer.yml) |
-| App 6 - Sign-in | [app/signin.yml](stacks/app/signin.yml) |
-| App 7 - IAM roles | [app/iam.yml](stacks/app/iam.yml) |
-| App 8 - Servers | [app/servers.yml](stacks/app/servers.yml) |
-| App 9 - Containers | [app/containers.yml](stacks/app/containers.yml) |
-| LLM 1 - Storage | [llm/storage.yml](stacks/llm/storage.yml) |
-| LLM 2 - IAM role | [llm/iam.yml](stacks/llm/iam.yml) |
-| LLM 3 - Model Registry | [llm/registry.yml](stacks/llm/registry.yml) |
-
-Bấm **Run workflow** rồi chọn `plan`, `apply` hoặc `destroy`. Khi xóa thì đi ngược từ số lớn về số nhỏ.
-GitHub mượn role trong [github-access.yml](aws/github-access.yml), không dùng access key.
-
-Phiên bản app và engine nằm trong [images/versions.env](images/versions.env). **App 4 - Images** build và đẩy image lên ECR.
-
-## Hạ tầng local
-
-Chạy trong thư mục `infra/`, cần Docker và Docker Compose v2. Không cần build app.
-Các profile độc lập: cần phần nào thì bật phần đó.
-
-```bash
-make postgres                 # PostgreSQL cho app
-make mcp                      # Terraform MCP + AWS API MCP
-make langfuse                 # tùy chọn legacy: Langfuse local
-make all                      # PostgreSQL + MCP; tracing dùng LangSmith Cloud
-make all-with-langfuse        # thêm toàn bộ Langfuse local nếu cần
-make ps
-
-make down PART=mcp            # Tắt và xóa container MCP, giữ các phần khác
-make down PART=langfuse       # Tắt toàn bộ nhóm Langfuse
-make down PART=postgres
-make down-all                 # Tắt tất cả, giữ dữ liệu
-make logs PART=langfuse
-```
-
-`make up` mặc định chỉ bật PostgreSQL. Có thể dùng `make up PART=mcp` hoặc
-`make up PART=langfuse`. Các lệnh tắt ở trên giữ nguyên named volume.
-
-Không dùng Make cũng được:
-
-```bash
-docker compose --profile postgres up -d
-docker compose --profile mcp up -d
-docker compose --profile langfuse up -d
-
-# Bật đúng một MCP server:
-docker compose up -d terraform-mcp
-docker compose up -d aws-api-mcp
-
-# Tắt riêng một nhóm, giữ dữ liệu và các nhóm khác:
-docker compose --profile mcp rm --stop --force terraform-mcp aws-api-mcp
-
-# Tắt toàn bộ, giữ dữ liệu:
-docker compose --profile '*' down
-```
-
-Không có profile mặc định trong Compose, nên lệnh `docker compose up` cần thêm
-`--profile` hoặc tên service. Có thể bật nhiều nhóm cùng lúc bằng
-`docker compose --profile postgres --profile mcp up -d`.
-
-| Phần | Địa chỉ trên máy host | Dịch vụ đi kèm |
+| Workflow | Template | Tạo ra |
 | --- | --- | --- |
-| PostgreSQL | `127.0.0.1:55432` | Database `magi`, user `magi` |
-| Terraform MCP | `http://127.0.0.1:8765/mcp` | Tra cứu tài liệu Terraform |
-| AWS API MCP | `http://127.0.0.1:8766/mcp` | Chế độ chỉ đọc, chưa gắn AWS credentials |
-| Langfuse | `http://localhost:3000` | Web, worker, PostgreSQL riêng, ClickHouse, Redis, MinIO |
-| MinIO S3 | `http://localhost:9090` | Object storage của Langfuse |
+| App - Network | [stacks/app/network.yml](stacks/app/network.yml) | VPC, 2 public subnet, 2 private subnet, security group |
+| App - Storage | [stacks/app/storage.yml](stacks/app/storage.yml) | S3 bucket chứa code được tạo |
+| App - Database | [stacks/app/database.yml](stacks/app/database.yml) | RDS PostgreSQL Multi-AZ, mật khẩu trong Secrets Manager |
+| App - Images | [stacks/app/images.yml](stacks/app/images.yml) | Kho ECR, build và đẩy image |
+| App - Load Balancer | [stacks/app/loadbalancer.yml](stacks/app/loadbalancer.yml) | Application Load Balancer |
+| App - Sign-in | [stacks/app/signin.yml](stacks/app/signin.yml) | Cognito user pool |
+| App - IAM roles | [stacks/app/iam.yml](stacks/app/iam.yml) | Role cho server và container |
+| App - Servers | [stacks/app/servers.yml](stacks/app/servers.yml) | ECS cluster, 2 EC2 trong Auto Scaling group |
+| App - Containers | [stacks/app/containers.yml](stacks/app/containers.yml) | ECS service chạy frontend, backend, engine |
+| LLM - Storage | [stacks/llm/storage.yml](stacks/llm/storage.yml) | S3 bucket chứa dữ liệu huấn luyện và file mô hình |
+| LLM - IAM role | [stacks/llm/iam.yml](stacks/llm/iam.yml) | Role cho SageMaker |
+| LLM - Model Registry | [stacks/llm/registry.yml](stacks/llm/registry.yml) | SageMaker Model Registry |
 
-Langfuse khởi tạo tài khoản `admin@magi.local`, mật khẩu `MagiLocal123!`, project
-**MAGI AWS** ở lần chạy đầu tiên. Database của Langfuse tách riêng với database app;
-bật Langfuse không bật PostgreSQL của app. Lần đầu khởi động cần chờ migration.
+## Cách chạy
 
-## LangSmith Cloud
+Vào tab **Actions**, chọn workflow, bấm **Run workflow** rồi chọn:
 
-Tracing mới dùng LangSmith Cloud; không cần bật profile `langfuse`.
-Đặt `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT` đúng region và một trong hai cách
-định địa chỉ: `LANGSMITH_PROJECT` hoặc cặp `LANGSMITH_AGENT_ID` /
-`LANGSMITH_AGENT_ENVIRONMENT` đã đăng ký. Không đặt cả hai cách.
-Trong app và engine, bật `IAC_TRACE_PROVIDER=langsmith`, `IAC_TRACING=1`.
-Xem [hướng dẫn tracing](../app/docs/tracing.md).
+- `plan`: xem trước thay đổi
+- `apply`: tạo hoặc cập nhật
+- `destroy`: xóa
 
-`infra/.env` giữ credential local; Compose app/engine có `.env.compose` riêng.
-Chỉ chép các biến LangSmith cần dùng sang hai file đó rồi recreate dịch vụ.
-Đặt `LANGSMITH_TRACING=false` khi dùng adapter OTLP tường minh để tránh LangGraph
-tự gửi trace trùng. `make all` không khởi động lại nhóm Langfuse legacy.
-Dữ liệu Langfuse cũ vẫn ở named volume; có thể chạy lại bằng `make langfuse`.
+Sửa thành phần nào thì chỉ chạy lại workflow đó. Lần đầu tạo thì đi từ trên xuống theo bảng, khi xóa thì đi từ dưới lên.
 
-## Cấu hình legacy Langfuse và engine chạy trên host
+GitHub mượn role trong [aws/github-access.yml](aws/github-access.yml) để làm việc với AWS, không dùng access key.
 
-Đặt các biến sau vào môi trường của tiến trình tương ứng rồi khởi động lại:
+Phiên bản app và engine nằm trong [images/versions.env](images/versions.env).
 
-```dotenv
-# app/backend/.env — cần cài backend[postgres]
-IAC_CONVERSATION_DATABASE_URL=postgresql://magi:magi_test_only@127.0.0.1:55432/magi
-IAC_LANGFUSE_DASHBOARD_URL=http://localhost:3000/project/magi-local
-IAC_LANGFUSE_HEALTH_URL=http://127.0.0.1:3000/api/public/health
+## Thư mục
 
-# multi-agent-system/.env — cần cài requirements-mcp.txt
-IAC_MCP_TERRAFORM_URL=http://127.0.0.1:8765/mcp
-IAC_MCP_AWS_API_URL=http://127.0.0.1:8766/mcp
-IAC_MCP_AWS_KNOWLEDGE_URL=https://knowledge-mcp.global.api.aws
+| Thư mục | Nội dung |
+| --- | --- |
+| `stacks/` | Template CloudFormation |
+| `aws/` | Role cho GitHub Actions |
+| `ci/` | Script các workflow dùng chung |
+| `images/` | Dockerfile và script chuẩn bị database |
 
-# Cả app và engine nếu muốn gửi trace — cần dependency Langfuse tương ứng
-IAC_LANGFUSE=1
-LANGFUSE_BASE_URL=http://127.0.0.1:3000
-LANGFUSE_PUBLIC_KEY=pk-lf-magi-local
-LANGFUSE_SECRET_KEY=sk-lf-magi-local
-LANGFUSE_TRACING_ENVIRONMENT=local
+## Chạy trên máy local
+
+`docker-compose.yml` có PostgreSQL, Terraform MCP và Langfuse cho lúc phát triển.
+
+```bash
+make postgres
+make mcp
+make down-all
 ```
 
-Chỉ bật cấu hình kết nối cho những phần đang chạy. Chế độ engine `embedded` đặt
-cả biến MCP trong môi trường backend. AWS Knowledge là dịch vụ HTTPS công khai,
-không cần container local.
-
-## Đổi cổng hoặc thông tin đăng nhập
-
-Mặc định dùng cấu hình local và chỉ mở cổng trên loopback. Sao chép
-`cp .env.example .env` nếu cần đổi cổng, region hoặc mật khẩu. Đồng bộ các giá trị
-tương ứng trong app/engine. `.env` đã được bỏ qua bởi Git.
-
-Thông tin khởi tạo database, tài khoản và project chỉ áp dụng cho volume mới;
-sửa `.env` không đổi mật khẩu hoặc API key đã lưu trong dữ liệu cũ.
-
-Stack này dùng project `magi-infra` với volume riêng, không tự lấy dữ liệu từ
-`app/infra/docker`. Nếu stack cũ đang chạy, tắt các service trùng cổng hoặc đổi
-cổng trong `.env` trước khi bật phần tương ứng ở đây.
-
-`docker compose --profile '*' down -v` xóa toàn bộ dữ liệu của stack này;
-chỉ dùng khi muốn reset. Kiểm tra cấu hình bằng `make config`.
+Kiểm tra template: `make ci` (cần `cfn-lint`).

@@ -1,4 +1,4 @@
-name: App 1 - Network
+name: App - Network
 
 on:
   workflow_dispatch:
