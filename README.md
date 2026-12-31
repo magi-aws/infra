@@ -12,6 +12,11 @@ vào các kho ECR riêng. Infra dùng [OIDC](aws/delivery.yml) và [workflow sta
 
 [Hướng dẫn staging](aws/README.md) mô tả bốn template CloudFormation cho mạng riêng và Aurora, Cognito, SageMaker và Fargate. Kiểm tra cục bộ bằng `uv run --no-project --with cfn-lint==1.64.0 make check-aws` trong thư mục `infra`. Chưa tạo stack trên AWS.
 
+### Môi trường thực hành
+
+[stacks/workshop.yml](stacks/workshop.yml) mô tả VPC, EC2, S3 và IAM role. Vào **Actions → Create infrastructure → Run workflow**
+rồi chọn `preview`, `create` hoặc `delete`. GitHub mượn role trong [github-access.yml](aws/github-access.yml), không dùng access key.
+
 ## Hạ tầng local
 
 Chạy trong thư mục `infra/`, cần Docker và Docker Compose v2. Không cần build app.

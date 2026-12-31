@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+stack=iac-workshop
+change="workshop-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+account=$(cut -d: -f5 <<< "$BUILDER_ARN")
+[[ $account =~ ^[0-9]{12}$ ]] || { echo 'Check WORKSHOP_BUILDER_ARN' >&2; exit 1; }
+
+summary() { tee -a "$GITHUB_STEP_SUMMARY"; }
+cfn() {
+  local command=$1
+  shift
+  aws cloudformation "$command" --stack-name "$stack" "$@"
+}
+
+# Only a missing stack is safe to treat as absent.
+lookup() {
+  local response
+  if response=$(cfn describe-stacks --output json 2>&1); then
+    jq -er '.Stacks[0]' <<< "$response"
+  elif [[ $response == *ValidationError*"Stack with id $stack does not exist"* ]]; then
+    echo '{}'
+  else
+    echo "$response" >&2
+    return 1
+  fi
+}
+
+delete_stack() {
+  cfn delete-stack --role-arn "$BUILDER_ARN"
+  aws cloudformation wait stack-delete-complete --stack-name "$stack"
+}
+
+cleanup_plan() {
+  cfn delete-change-set --change-set-name "$change"
+  # A CREATE change set reserves the stack name even after the plan is gone.
+  if [[ $kind == CREATE ]]; then
+    local state
+    state=$(lookup)
+    if [[ $(jq -r .StackStatus <<< "$state") == REVIEW_IN_PROGRESS ]]; then
+      delete_stack
+    fi
+  fi
+}
+
+plan() {
+  local state details reason
+  state=$(lookup)
+  case $(jq -r .StackStatus <<< "$state") in
+    null|REVIEW_IN_PROGRESS) kind=CREATE ;;
+    CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE) kind=UPDATE ;;
+    *) echo 'Check stack events and finish cleanup before retrying.' >&2; return 1 ;;
+  esac
+  cfn create-change-set --change-set-name "$change" --change-set-type "$kind" \
+    --role-arn "$BUILDER_ARN" --capabilities CAPABILITY_NAMED_IAM \
+    --template-body file://stacks/workshop.yml >/dev/null
+  trap cleanup_plan EXIT
+  if ! aws cloudformation wait change-set-create-complete --stack-name "$stack" \
+    --change-set-name "$change" 2>/dev/null; then
+    details=$(cfn describe-change-set --change-set-name "$change" --output json)
+    reason=$(jq -r '.StatusReason' <<< "$details")
+    if [[ $kind == UPDATE && $(jq -r .Status <<< "$details") == FAILED &&
+          ( $reason == *"didn't contain changes"* || $reason == *"No updates are to be performed"* ) ]]; then
+      echo 'No changes.' | summary
+      echo 'PLAN=NONE' >> "$GITHUB_ENV"
+      return
+    fi
+    echo "$reason" >&2
+    return 1
+  fi
+  cfn describe-change-set --change-set-name "$change" --output json |
+    jq -r '"## Planned changes", "| Action | Resource | Type | Replacement |", "|---|---|---|---|",
+      (.Changes[].ResourceChange | "| \(.Action) | \(.LogicalResourceId) | \(.ResourceType) | \(.Replacement // "-") |")' | summary
+  if [[ $ACTION == create ]]; then
+    echo "PLAN=$kind" >> "$GITHUB_ENV"
+    trap - EXIT
+  fi
+}
+
+create() {
+  if [[ $PLAN == NONE ]]; then return 0; fi
+  if ! cfn execute-change-set --change-set-name "$change" ||
+     ! aws cloudformation wait "stack-${PLAN,,}-complete" --stack-name "$stack"; then
+    cfn describe-stack-events --output json |
+      jq -r '.StackEvents[] | select(.ResourceStatus | endswith("_FAILED")) |
+        [.LogicalResourceId, .ResourceStatus, .ResourceStatusReason] | @tsv'
+    return 1
+  fi
+}
+
+outputs() {
+  cfn list-stack-resources --output json |
+    jq -r '"## Resources", "| Resource | Type | Physical ID | Status |", "|---|---|---|---|",
+      (.StackResourceSummaries[] | "| \(.LogicalResourceId) | \(.ResourceType) | \(.PhysicalResourceId) | \(.ResourceStatus) |")' | summary
+  cfn describe-stacks --output json |
+    jq -r '"## Outputs", "| Name | Value |", "|---|---|",
+      (.Stacks[0].Outputs[] | "| \(.OutputKey) | \(.OutputValue) |")' | summary
+}
+
+empty_bucket() {
+  local state bucket result
+  state=$(lookup)
+  bucket=$(jq -r '.Outputs[]? | select(.OutputKey == "BucketName") | .OutputValue' <<< "$state")
+  if [[ -z $bucket ]]; then
+    echo 'No bucket output. Skipping object deletion.'
+    return
+  fi
+  [[ $bucket == "iac-workshop-$account-$AWS_REGION" ]] || { echo 'Unexpected bucket name.' >&2; return 1; }
+  # Use a file so a page of long keys cannot exceed the shell argument limit.
+  batch=$(mktemp)
+  trap 'rm -f "$batch"' EXIT
+  # Fetch the first page again after deleting it, including any delete markers.
+  while true; do
+    aws s3api list-object-versions --bucket "$bucket" --expected-bucket-owner "$account" \
+      --no-paginate --max-keys 1000 --output json |
+      jq -c '{Objects: [(.Versions[]?, .DeleteMarkers[]?) | {Key, VersionId}], Quiet: true}' > "$batch"
+    if jq -e '.Objects | length == 0' "$batch" >/dev/null; then break; fi
+    result=$(aws s3api delete-objects --bucket "$bucket" --expected-bucket-owner "$account" \
+      --delete "file://$batch" --output json)
+    if jq -e '.Errors | length > 0' <<< "$result" >/dev/null; then
+      echo 'Some versions could not be deleted.' >&2
+      return 1
+    fi
+  done
+}
+
+case "$1" in
+  plan) plan ;;
+  create) create ;;
+  outputs) outputs ;;
+  empty) empty_bucket ;;
+  delete)
+    state=$(lookup)
+    if [[ $state != '{}' ]]; then delete_stack; fi
+    echo 'Workshop stack removed or already absent.' | summary ;;
+  *) exit 2 ;;
+esac
