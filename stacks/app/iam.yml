@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: IAM role the server uses to reach S3 and Session Manager
+Description: IAM roles for the servers and the containers
 
 Resources:
-  HostRole:
+  ServerRole:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub 'iac-generator-prod-server-${AWS::Region}'
@@ -10,13 +10,66 @@ Resources:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Effect: Allow
-            Principal: {Service: ec2.amazonaws.com}
-            Action: sts:AssumeRole
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role'
+      Tags: [{Key: Name, Value: iac-generator-prod-server}]
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub 'iac-generator-prod-server-${AWS::Region}'
+      Roles: [!Ref ServerRole]
+
+  # Used by ECS before a container starts: read its secrets, pull its image, open its log.
+  StartRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'iac-generator-prod-start-${AWS::Region}'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iac-generator-prod-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
       Policies:
-        - PolicyName: OutputFiles
+        - PolicyName: StartContainers
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/iac-generator-prod/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/iac-generator-prod:*'
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !ImportValue iac-generator-prod-app-database-OwnerSecret
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:iac-generator-prod-*'
+      Tags: [{Key: Name, Value: iac-generator-prod-start}]
+
+  # Used by the running app: save and read the generated code, nothing else.
+  AppRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'iac-generator-prod-app-${AWS::Region}'
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/iac-generator-prod-boundary'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+      Policies:
+        - PolicyName: GeneratedCode
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
@@ -26,16 +79,15 @@ Resources:
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject]
                 Resource: !Join ['', [!ImportValue iac-generator-prod-app-storage-BucketArn, '/*']]
-      Tags: [{Key: Name, Value: iac-generator-prod-server}]
-  Profile:
-    Type: AWS::IAM::InstanceProfile
-    Properties:
-      InstanceProfileName: !Sub 'iac-generator-prod-profile-${AWS::Region}'
-      Roles: [!Ref HostRole]
+      Tags: [{Key: Name, Value: iac-generator-prod-app}]
 
 Outputs:
-  RoleName:
-    Value: !Ref HostRole
   InstanceProfile:
-    Value: !Ref Profile
+    Value: !GetAtt Profile.Arn
     Export: {Name: !Sub '${AWS::StackName}-InstanceProfile'}
+  StartRoleArn:
+    Value: !GetAtt StartRole.Arn
+    Export: {Name: !Sub '${AWS::StackName}-StartRoleArn'}
+  AppRoleArn:
+    Value: !GetAtt AppRole.Arn
+    Export: {Name: !Sub '${AWS::StackName}-AppRoleArn'}

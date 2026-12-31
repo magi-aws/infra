@@ -1,4 +1,4 @@
-name: App 3 - IAM role
+name: App 7 - IAM roles
 
 on:
   workflow_dispatch:

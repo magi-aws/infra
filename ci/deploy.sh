@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[[ $COMPONENT =~ ^(app-(network|storage|iam|server)|llm-(storage|iam|registry))$ ]] || { echo 'Unknown component' >&2; exit 1; }
+[[ $COMPONENT =~ ^(app-(network|storage|database|images|loadbalancer|signin|iam|servers|containers)|llm-(storage|iam|registry))$ ]] || { echo 'Unknown component' >&2; exit 1; }
 stack="iac-generator-prod-$COMPONENT"
+source images/versions.env
+release="${APP_SHA:0:7}-${ENGINE_SHA:0:7}"
+parameters=()
+case $COMPONENT in
+  app-servers|app-containers) parameters=(--parameters "ParameterKey=Release,ParameterValue=$release") ;;
+esac
 change="deploy-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 account=$(cut -d: -f5 <<< "$BUILDER_ARN")
 [[ $account =~ ^[0-9]{12}$ ]] || { echo 'Check CLOUDFORMATION_ROLE_ARN' >&2; exit 1; }
@@ -54,7 +60,7 @@ plan() {
   esac
   cfn create-change-set --change-set-name "$change" --change-set-type "$kind" \
     --role-arn "$BUILDER_ARN" --capabilities CAPABILITY_NAMED_IAM \
-    --template-body "file://stacks/${COMPONENT/-//}.yml" >/dev/null
+    "${parameters[@]}" --template-body "file://stacks/${COMPONENT/-//}.yml" >/dev/null
   trap cleanup_plan EXIT
   if ! aws cloudformation wait change-set-create-complete --stack-name "$stack" \
     --change-set-name "$change" 2>/dev/null; then
@@ -98,6 +104,24 @@ outputs() {
       (.Stacks[0].Outputs[] | "| \(.OutputKey) | \(.OutputValue) |")' | summary
 }
 
+# Create the database accounts and tables before the first container starts.
+setup_database() {
+  local task cluster arn code
+  task=$(aws cloudformation describe-stacks --stack-name iac-generator-prod-app-servers \
+    --query "Stacks[0].Outputs[?OutputKey=='DatabaseSetup'].OutputValue" --output text)
+  cluster=iac-generator-prod
+  for _ in {1..30}; do
+    if (( $(aws ecs list-container-instances --cluster "$cluster" --query 'length(containerInstanceArns)') > 0 )); then break; fi
+    sleep 10
+  done
+  arn=$(aws ecs run-task --cluster "$cluster" --task-definition "$task" --launch-type EC2 --query 'tasks[0].taskArn' --output text)
+  [[ $arn == arn:* ]] || { echo 'The setup task did not start.' >&2; return 1; }
+  aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$arn"
+  code=$(aws ecs describe-tasks --cluster "$cluster" --tasks "$arn" --query 'tasks[0].containers[0].exitCode' --output text)
+  [[ $code == 0 ]] || { echo "Database setup ended with $code. See the setup log." >&2; return 1; }
+  echo 'Database accounts and tables are ready.' | summary
+}
+
 empty_bucket() {
   local bucket=$1 result
   [[ $bucket == iac-generator-prod-*"-$account-$AWS_REGION" ]] || { echo 'Unexpected bucket name.' >&2; return 1; }
@@ -131,6 +155,7 @@ case "$1" in
   plan) plan ;;
   apply) create ;;
   outputs) outputs ;;
+  database) setup_database ;;
   empty) empty_buckets ;;
   delete)
     state=$(lookup)

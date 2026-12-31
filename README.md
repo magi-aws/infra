@@ -20,14 +20,21 @@ Mỗi thành phần có một template trong `stacks/` và một workflow riêng
 | --- | --- |
 | App 1 - Network | [app/network.yml](stacks/app/network.yml) |
 | App 2 - Storage | [app/storage.yml](stacks/app/storage.yml) |
-| App 3 - IAM role | [app/iam.yml](stacks/app/iam.yml) |
-| App 4 - Server | [app/server.yml](stacks/app/server.yml) |
+| App 3 - Database | [app/database.yml](stacks/app/database.yml) |
+| App 4 - Images | [app/images.yml](stacks/app/images.yml) |
+| App 5 - Load Balancer | [app/loadbalancer.yml](stacks/app/loadbalancer.yml) |
+| App 6 - Sign-in | [app/signin.yml](stacks/app/signin.yml) |
+| App 7 - IAM roles | [app/iam.yml](stacks/app/iam.yml) |
+| App 8 - Servers | [app/servers.yml](stacks/app/servers.yml) |
+| App 9 - Containers | [app/containers.yml](stacks/app/containers.yml) |
 | LLM 1 - Storage | [llm/storage.yml](stacks/llm/storage.yml) |
 | LLM 2 - IAM role | [llm/iam.yml](stacks/llm/iam.yml) |
 | LLM 3 - Model Registry | [llm/registry.yml](stacks/llm/registry.yml) |
 
 Bấm **Run workflow** rồi chọn `plan`, `apply` hoặc `destroy`. Khi xóa thì đi ngược từ số lớn về số nhỏ.
 GitHub mượn role trong [github-access.yml](aws/github-access.yml), không dùng access key.
+
+Phiên bản app và engine nằm trong [images/versions.env](images/versions.env). **App 4 - Images** build và đẩy image lên ECR.
 
 ## Hạ tầng local
 

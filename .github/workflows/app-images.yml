@@ -1,4 +1,4 @@
-name: App 4 - Server
+name: App 4 - Images
 
 on:
   workflow_dispatch:
@@ -15,8 +15,8 @@ permissions:
   id-token: write
 
 jobs:
-  server:
+  images:
     uses: ./.github/workflows/component.yml
     with:
-      component: app-server
+      component: app-images
       action: ${{ inputs.action }}
