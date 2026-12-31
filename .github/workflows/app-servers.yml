@@ -1,4 +1,4 @@
-name: App 8 - Servers
+name: App - Servers
 
 on:
   workflow_dispatch:

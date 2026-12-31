@@ -1,4 +1,4 @@
-name: App 2 - Storage
+name: App - Storage
 
 on:
   workflow_dispatch:

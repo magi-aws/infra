@@ -1,4 +1,4 @@
-name: LLM 1 - Storage
+name: LLM - Storage
 
 on:
   workflow_dispatch:

@@ -1,4 +1,4 @@
-name: App 9 - Containers
+name: App - Containers
 
 on:
   workflow_dispatch:

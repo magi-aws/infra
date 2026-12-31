@@ -1,4 +1,4 @@
-name: LLM 3 - Model Registry
+name: LLM - Model Registry
 
 on:
   workflow_dispatch:
