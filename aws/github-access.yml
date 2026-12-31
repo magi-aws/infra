@@ -311,10 +311,6 @@ Resources:
                   - ec2:RevokeSecurityGroupEgress
                   - ec2:AuthorizeSecurityGroupIngress
                   - ec2:RevokeSecurityGroupIngress
-                  - ec2:CreateLaunchTemplateVersion
-                  - ec2:DeleteLaunchTemplate
-                  - ec2:DeleteLaunchTemplateVersions
-                  - ec2:ModifyLaunchTemplate
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:vpc/*'
@@ -322,10 +318,19 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:internet-gateway/*'
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:route-table/*'
                   - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*'
-                  - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/*'
                 Condition:
                   StringLike:
                     ec2:ResourceTag/aws:cloudformation:stack-name: iac-generator-prod-*
+              - Effect: Allow
+                Action:
+                  - ec2:CreateLaunchTemplateVersion
+                  - ec2:DeleteLaunchTemplate
+                  - ec2:DeleteLaunchTemplateVersions
+                  - ec2:ModifyLaunchTemplate
+                Resource: !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/*'
+                Condition:
+                  StringEquals:
+                    ec2:ResourceTag/Name: iac-generator-prod
               - Effect: Allow
                 Action:
                   - ec2:CreateTags

@@ -24,6 +24,9 @@ Resources:
     Type: AWS::EC2::LaunchTemplate
     Properties:
       LaunchTemplateName: iac-generator-prod
+      TagSpecifications:
+        - ResourceType: launch-template
+          Tags: [{Key: Name, Value: iac-generator-prod}]
       LaunchTemplateData:
         InstanceType: t3.small
         ImageId: !Ref ImageId
