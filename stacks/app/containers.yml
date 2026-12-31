@@ -1,0 +1,144 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Frontend, backend, engine and Terraform MCP containers on every server
+Parameters:
+  Release:
+    Type: String
+
+Resources:
+  EngineToken:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: iac-generator-prod-engine-token
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: iac-generator-prod
+      RequiresCompatibilities: [EC2]
+      NetworkMode: host
+      ExecutionRoleArn: !ImportValue iac-generator-prod-app-iam-StartRoleArn
+      TaskRoleArn: !ImportValue iac-generator-prod-app-iam-AppRoleArn
+      ContainerDefinitions:
+        - Name: frontend
+          Image: !Join [':', [!ImportValue iac-generator-prod-app-images-Frontend, !Ref Release]]
+          Essential: true
+          MemoryReservation: 32
+          Memory: 128
+          PortMappings: [{ContainerPort: 8080}]
+          DependsOn: [{ContainerName: backend, Condition: HEALTHY}]
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: {awslogs-group: !ImportValue iac-generator-prod-app-servers-Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: frontend}
+        - Name: backend
+          Image: !Join [':', [!ImportValue iac-generator-prod-app-images-Backend, !Ref Release]]
+          Essential: true
+          MemoryReservation: 320
+          Memory: 768
+          Command: [python, -m, iac_studio, --host, 127.0.0.1, --port, '8000', --admin-port, '8002', --api-only, --db, /data/app.sqlite]
+          DependsOn: [{ContainerName: engine, Condition: HEALTHY}]
+          HealthCheck:
+            Command: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+            Interval: 10
+            Timeout: 5
+            StartPeriod: 60
+            Retries: 5
+          Environment:
+            - {Name: IAC_ENVIRONMENT, Value: trial}
+            - {Name: IAC_LLM_PROVIDER, Value: fixture}
+            - {Name: IAC_DEPLOYMENT_ENABLED, Value: '0'}
+            - {Name: IAC_TRACE_PROVIDER, Value: disabled}
+            - {Name: IAC_ENGINE_MODE, Value: http}
+            - {Name: IAC_ENGINE_URL, Value: 'http://127.0.0.1:8001'}
+            - {Name: IAC_MANAGED_POSTGRES, Value: '1'}
+            - {Name: IAC_AUTH_PROVIDER, Value: cognito}
+            - {Name: IAC_COGNITO_POOL_ID, Value: !ImportValue iac-generator-prod-app-signin-PoolId}
+            - {Name: IAC_COGNITO_CLIENT_ID, Value: !ImportValue iac-generator-prod-app-signin-ClientId}
+            - {Name: IAC_COGNITO_DOMAIN_PREFIX, Value: !ImportValue iac-generator-prod-app-signin-DomainPrefix}
+            - {Name: IAC_ALLOWED_HOSTS, Value: !Join [',', [localhost, 127.0.0.1, !ImportValue iac-generator-prod-app-loadbalancer-Address]]}
+            - {Name: IAC_ALLOWED_ORIGIN, Value: !Join ['', ['https://', !ImportValue iac-generator-prod-app-loadbalancer-Address]]}
+            - {Name: IAC_VERSION_S3_BUCKET, Value: !ImportValue iac-generator-prod-app-storage-BucketName}
+            - {Name: AWS_DEFAULT_REGION, Value: !Ref AWS::Region}
+          Secrets:
+            - {Name: IAC_ENGINE_TOKEN, ValueFrom: !Ref EngineToken}
+            - {Name: IAC_CONVERSATION_DATABASE_URL, ValueFrom: !ImportValue iac-generator-prod-app-database-AppConnectionSecret}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: {awslogs-group: !ImportValue iac-generator-prod-app-servers-Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: backend}
+        - Name: engine
+          Image: !Join [':', [!ImportValue iac-generator-prod-app-images-Engine, !Ref Release]]
+          Essential: true
+          MemoryReservation: 320
+          Memory: 1024
+          Command: [python, -m, iac_agent, --host, 127.0.0.1, --port, '8001', --db, /data/engine.sqlite]
+          HealthCheck:
+            Command: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3).close()"]
+            Interval: 10
+            Timeout: 5
+            StartPeriod: 60
+            Retries: 5
+          Environment:
+            - {Name: IAC_LLM_PROVIDER, Value: fixture}
+            - {Name: LLM_PROVIDER, Value: fixture}
+            - {Name: IAC_VALIDATION, Value: catalog}
+            - {Name: IAC_WORKFLOW, Value: python}
+            - {Name: IAC_COST_PROVIDER, Value: aws-public}
+            - {Name: IAC_TRACE_PROVIDER, Value: disabled}
+            - {Name: IAC_DEPLOYMENT_ENABLED, Value: '0'}
+            - {Name: IAC_MCP_TERRAFORM_URL, Value: 'http://127.0.0.1:8765/mcp'}
+            - {Name: IAC_MCP_AWS_KNOWLEDGE_URL, Value: 'https://knowledge-mcp.global.api.aws'}
+            - {Name: OUTPUT_BUCKET, Value: !ImportValue iac-generator-prod-app-storage-BucketName}
+            - {Name: AWS_DEFAULT_REGION, Value: !Ref AWS::Region}
+          Secrets:
+            - {Name: IAC_API_TOKEN, ValueFrom: !Ref EngineToken}
+            - {Name: IAC_ENGINE_DATABASE_URL, ValueFrom: !ImportValue iac-generator-prod-app-database-EngineConnectionSecret}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: {awslogs-group: !ImportValue iac-generator-prod-app-servers-Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: engine}
+        - Name: terraform-mcp
+          Image: hashicorp/terraform-mcp-server@sha256:11dd418bba6003dd5777e9d0979b68de59929a155b355f338f407947e00e9d80
+          Essential: false
+          MemoryReservation: 32
+          Memory: 128
+          Command: [streamable-http, --transport-host, 127.0.0.1, --transport-port, '8765', --tools, 'search_provider_docs,get_provider_details']
+          Environment: [{Name: LOG_LEVEL, Value: warn}]
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: {awslogs-group: !ImportValue iac-generator-prod-app-servers-Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: terraform-mcp}
+  Service:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: iac-generator-prod
+      Cluster: !ImportValue iac-generator-prod-app-servers-Cluster
+      TaskDefinition: !Ref Task
+      DesiredCount: 2
+      CapacityProviderStrategy: [{CapacityProvider: !ImportValue iac-generator-prod-app-servers-Capacity, Weight: 1}]
+      PlacementConstraints: [{Type: distinctInstance}]
+      PlacementStrategies: [{Type: spread, Field: 'attribute:ecs.availability-zone'}]
+      HealthCheckGracePeriodSeconds: 180
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker: {Enable: true, Rollback: true}
+        MinimumHealthyPercent: 50
+        MaximumPercent: 100
+      LoadBalancers:
+        - {ContainerName: frontend, ContainerPort: 8080, TargetGroupArn: !ImportValue iac-generator-prod-app-loadbalancer-TargetGroup}
+  Range:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Properties:
+      ServiceNamespace: ecs
+      ScalableDimension: ecs:service:DesiredCount
+      ResourceId: !Join ['/', [service, !ImportValue iac-generator-prod-app-servers-Cluster, !GetAtt Service.Name]]
+      MinCapacity: 2
+      MaxCapacity: 3
+  GrowWithTraffic:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: iac-generator-prod-cpu
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref Range
+      TargetTrackingScalingPolicyConfiguration:
+        TargetValue: 60
+        PredefinedMetricSpecification: {PredefinedMetricType: ECSServiceAverageCPUUtilization}
+
+Outputs:
+  Service:
+    Value: !GetAtt Service.Name

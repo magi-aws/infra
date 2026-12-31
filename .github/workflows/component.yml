@@ -23,7 +23,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: production
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       ACTION: ${{ inputs.action }}
       COMPONENT: ${{ inputs.component }}
@@ -52,9 +52,17 @@ jobs:
         if: env.ACTION != 'destroy'
         run: bash ci/deploy.sh plan
 
+      - name: Set up the database
+        if: env.ACTION == 'apply' && env.COMPONENT == 'app-containers'
+        run: bash ci/deploy.sh database
+
       - name: Apply the changes
         if: env.ACTION == 'apply'
         run: bash ci/deploy.sh apply
+
+      - name: Build and push the images
+        if: env.ACTION == 'apply' && env.COMPONENT == 'app-images'
+        run: bash ci/images.sh
 
       - name: Show the outputs
         if: env.ACTION == 'apply'
