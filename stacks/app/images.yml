@@ -1,0 +1,46 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Container image repositories, scanned on every push
+
+Resources:
+  Frontend:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: iac-generator-prod/frontend
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+  Backend:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: iac-generator-prod/backend
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+  Engine:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: iac-generator-prod/engine
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+  Setup:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: iac-generator-prod/setup
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration: {ScanOnPush: true}
+
+Outputs:
+  Frontend:
+    Value: !GetAtt Frontend.RepositoryUri
+    Export: {Name: !Sub '${AWS::StackName}-Frontend'}
+  Backend:
+    Value: !GetAtt Backend.RepositoryUri
+    Export: {Name: !Sub '${AWS::StackName}-Backend'}
+  Engine:
+    Value: !GetAtt Engine.RepositoryUri
+    Export: {Name: !Sub '${AWS::StackName}-Engine'}
+  Setup:
+    Value: !GetAtt Setup.RepositoryUri
+    Export: {Name: !Sub '${AWS::StackName}-Setup'}

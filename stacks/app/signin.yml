@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Amazon Cognito user pool for sign-in
+
+Resources:
+  Pool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: iac-generator-prod
+      UsernameAttributes: [email]
+      UsernameConfiguration: {CaseSensitive: false}
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: verified_email, Priority: 1}]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 2
+      UserPoolTags: {Name: iac-generator-prod}
+  Domain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub 'iac-generator-prod-${AWS::AccountId}'
+      UserPoolId: !Ref Pool
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admins
+      UserPoolId: !Ref Pool
+  Scopes:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref Pool
+      Identifier: magi
+      Name: IaC generator API
+      Scopes:
+        - {ScopeName: api, ScopeDescription: Use the workspace API}
+  Browser:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: Scopes
+    Properties:
+      ClientName: browser
+      UserPoolId: !Ref Pool
+      GenerateSecret: false
+      SupportedIdentityProviders: [COGNITO]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, magi/api]
+      CallbackURLs: [!Join ['', ['https://', !ImportValue iac-generator-prod-app-loadbalancer-Address, '/']]]
+      LogoutURLs: [!Join ['', ['https://', !ImportValue iac-generator-prod-app-loadbalancer-Address, '/']]]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+
+Outputs:
+  PoolId:
+    Value: !Ref Pool
+    Export: {Name: !Sub '${AWS::StackName}-PoolId'}
+  ClientId:
+    Value: !Ref Browser
+    Export: {Name: !Sub '${AWS::StackName}-ClientId'}
+  DomainPrefix:
+    Value: !Sub 'iac-generator-prod-${AWS::AccountId}'
+    Export: {Name: !Sub '${AWS::StackName}-DomainPrefix'}

@@ -1,0 +1,14 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SageMaker Model Registry group for trained LLM versions
+
+Resources:
+  Models:
+    Type: AWS::SageMaker::ModelPackageGroup
+    Properties:
+      ModelPackageGroupName: iac-generator-prod-llm
+      ModelPackageGroupDescription: Trained versions of the LLM behind the IaC generator
+      Tags: [{Key: Name, Value: iac-generator-prod-llm}]
+
+Outputs:
+  ModelGroupArn:
+    Value: !Ref Models

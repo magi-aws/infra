@@ -1,0 +1,22 @@
+name: App - IAM roles
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: plan shows the changes, apply builds them, destroy removes them
+        type: choice
+        required: true
+        default: plan
+        options: [plan, apply, destroy]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  iam:
+    uses: ./.github/workflows/component.yml
+    with:
+      component: app-iam
+      action: ${{ inputs.action }}

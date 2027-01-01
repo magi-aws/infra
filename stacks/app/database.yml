@@ -1,0 +1,86 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: PostgreSQL with a standby in the second Availability Zone, passwords in Secrets Manager
+
+Resources:
+  Subnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupName: iac-generator-prod
+      DBSubnetGroupDescription: Private subnets in two Availability Zones
+      SubnetIds: !Split [',', !ImportValue iac-generator-prod-app-network-PrivateSubnets]
+  Settings:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      DBParameterGroupName: iac-generator-prod
+      Description: Encrypted connections only
+      Family: postgres17
+      Parameters:
+        rds.force_ssl: '1'
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: iac-generator-prod
+      Engine: postgres
+      EngineVersion: '17'
+      DBInstanceClass: db.t4g.micro
+      DBName: generator
+      MasterUsername: generator_owner
+      ManageMasterUserPassword: true
+      MultiAZ: true
+      StorageType: gp3
+      AllocatedStorage: '20'
+      StorageEncrypted: true
+      BackupRetentionPeriod: 7
+      DeleteAutomatedBackups: true
+      CopyTagsToSnapshot: true
+      PubliclyAccessible: false
+      AutoMinorVersionUpgrade: true
+      CACertificateIdentifier: rds-ca-rsa2048-g1
+      DBSubnetGroupName: !Ref Subnets
+      DBParameterGroupName: !Ref Settings
+      VPCSecurityGroups: [!ImportValue iac-generator-prod-app-network-DatabaseGroupId]
+      Tags: [{Key: Name, Value: iac-generator-prod}]
+
+  # The app and the engine sign in with their own account, never as the owner.
+  AppPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: iac-generator-prod-app-password
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  EnginePassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: iac-generator-prod-engine-password
+      GenerateSecretString: {PasswordLength: 48, ExcludePunctuation: true}
+  AppConnection:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: iac-generator-prod-app-connection
+      SecretString: !Sub 'postgresql://magi_app:{{resolve:secretsmanager:${AppPassword}}}@${Database.Endpoint.Address}:5432/generator?sslmode=verify-full&sslrootcert=/etc/ssl/certs/rds.pem'
+  EngineConnection:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: iac-generator-prod-engine-connection
+      SecretString: !Sub 'postgresql://magi_engine:{{resolve:secretsmanager:${EnginePassword}}}@${Database.Endpoint.Address}:5432/generator?sslmode=verify-full&sslrootcert=/etc/ssl/certs/rds.pem'
+
+Outputs:
+  Endpoint:
+    Value: !GetAtt Database.Endpoint.Address
+    Export: {Name: !Sub '${AWS::StackName}-Endpoint'}
+  OwnerSecret:
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
+    Export: {Name: !Sub '${AWS::StackName}-OwnerSecret'}
+  AppPasswordSecret:
+    Value: !Ref AppPassword
+    Export: {Name: !Sub '${AWS::StackName}-AppPasswordSecret'}
+  EnginePasswordSecret:
+    Value: !Ref EnginePassword
+    Export: {Name: !Sub '${AWS::StackName}-EnginePasswordSecret'}
+  AppConnectionSecret:
+    Value: !Ref AppConnection
+    Export: {Name: !Sub '${AWS::StackName}-AppConnectionSecret'}
+  EngineConnectionSecret:
+    Value: !Ref EngineConnection
+    Export: {Name: !Sub '${AWS::StackName}-EngineConnectionSecret'}

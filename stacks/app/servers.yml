@@ -1,0 +1,110 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: ECS cluster on EC2 servers in an Auto Scaling group across two Availability Zones
+Parameters:
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ecs/optimized-ami/amazon-linux-2023/recommended/image_id
+  Release:
+    Type: String
+
+Resources:
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: iac-generator-prod
+      ClusterSettings: [{Name: containerInsights, Value: enabled}]
+  Logs:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: /iac-generator-prod
+      RetentionInDays: 14
+  Template:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: iac-generator-prod
+      TagSpecifications:
+        - ResourceType: launch-template
+          Tags: [{Key: Name, Value: iac-generator-prod}]
+      LaunchTemplateData:
+        InstanceType: t3.small
+        ImageId: !Ref ImageId
+        IamInstanceProfile: {Arn: !ImportValue iac-generator-prod-app-iam-InstanceProfile}
+        SecurityGroupIds: [!ImportValue iac-generator-prod-app-network-ServerGroupId]
+        MetadataOptions: {HttpTokens: required}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeType: gp3, VolumeSize: 30, Encrypted: true, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Name, Value: iac-generator-prod-server}]
+          - ResourceType: volume
+            Tags: [{Key: Name, Value: iac-generator-prod-server}]
+        UserData:
+          Fn::Base64: |
+            #!/bin/bash
+            echo ECS_CLUSTER=iac-generator-prod >> /etc/ecs/ecs.config
+            echo ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true >> /etc/ecs/ecs.config
+  Servers:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: Cluster
+    Properties:
+      AutoScalingGroupName: iac-generator-prod
+      VPCZoneIdentifier: !Split [',', !ImportValue iac-generator-prod-app-network-PublicSubnets]
+      LaunchTemplate: {LaunchTemplateId: !Ref Template, Version: !GetAtt Template.LatestVersionNumber}
+      MinSize: '2'
+      MaxSize: '3'
+      HealthCheckType: EC2
+      Tags: [{Key: AmazonECSManaged, Value: 'true', PropagateAtLaunch: true}]
+  Capacity:
+    Type: AWS::ECS::CapacityProvider
+    Properties:
+      Name: generator-servers
+      AutoScalingGroupProvider:
+        AutoScalingGroupArn: !Ref Servers
+        ManagedScaling: {Status: ENABLED, TargetCapacity: 100, MinimumScalingStepSize: 1, MaximumScalingStepSize: 1}
+        ManagedTerminationProtection: DISABLED
+  UseCapacity:
+    Type: AWS::ECS::ClusterCapacityProviderAssociations
+    Properties:
+      Cluster: !Ref Cluster
+      CapacityProviders: [!Ref Capacity]
+      DefaultCapacityProviderStrategy: [{CapacityProvider: !Ref Capacity, Weight: 1}]
+
+  # Runs once per release to create the database accounts and tables.
+  DatabaseSetup:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: iac-generator-prod-database-setup
+      RequiresCompatibilities: [EC2]
+      NetworkMode: host
+      ExecutionRoleArn: !ImportValue iac-generator-prod-app-iam-StartRoleArn
+      ContainerDefinitions:
+        - Name: setup
+          Image: !Join [':', [!ImportValue iac-generator-prod-app-images-Setup, !Ref Release]]
+          MemoryReservation: 256
+          Memory: 768
+          Environment:
+            - {Name: DB_HOST, Value: !ImportValue iac-generator-prod-app-database-Endpoint}
+          Secrets:
+            - {Name: DB_USER, ValueFrom: !Join ['', [!ImportValue iac-generator-prod-app-database-OwnerSecret, ':username::']]}
+            - {Name: DB_PASSWORD, ValueFrom: !Join ['', [!ImportValue iac-generator-prod-app-database-OwnerSecret, ':password::']]}
+            - {Name: APP_PASSWORD, ValueFrom: !ImportValue iac-generator-prod-app-database-AppPasswordSecret}
+            - {Name: ENGINE_PASSWORD, ValueFrom: !ImportValue iac-generator-prod-app-database-EnginePasswordSecret}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: {awslogs-group: !Ref Logs, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: setup}
+
+Outputs:
+  Cluster:
+    Value: !Ref Cluster
+    Export: {Name: !Sub '${AWS::StackName}-Cluster'}
+  Logs:
+    Value: !Ref Logs
+    Export: {Name: !Sub '${AWS::StackName}-Logs'}
+  Capacity:
+    Value: !Ref Capacity
+    Export: {Name: !Sub '${AWS::StackName}-Capacity'}
+  DatabaseSetup:
+    Value: !Ref DatabaseSetup
